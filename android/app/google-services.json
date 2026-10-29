@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "422478562753",
+    "project_id": "healthware-44080",
+    "storage_bucket": "healthware-44080.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:422478562753:android:37e2eb7ffb355b647c9b40",
+        "android_client_info": {
+          "package_name": "com.company.healthware"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA8iujEQ9tJ7EVCl0Uhkx4Zv7oNwclIRBE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
