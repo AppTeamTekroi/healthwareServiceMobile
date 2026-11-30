@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:healthware/customerFeatures/source/equipment_source.dart';
@@ -56,6 +58,81 @@ class ServiceController extends GetxController {
     } finally {
       isLoadingActions.value = false;
     }
+  }
+
+  // ── Closing checklist (PMS / Breakdown, resolved by equipment) ───────
+  var checklist = <dynamic>[].obs;
+  var checklistLoading = false.obs;
+  var checklistCanClose = true.obs;
+  var checklistRequiredPending = 0.obs;
+  var checklistName = ''.obs;
+
+  Future<void> getChecklist(BuildContext context, int serviceId) async {
+    try {
+      checklistLoading.value = true;
+      final result = await qc.getServiceChecklist(context, serviceId);
+      result.fold(
+        (_) {
+          if (checklist.isEmpty) {
+            checklist.value = [];
+            checklistCanClose.value = true;
+            checklistRequiredPending.value = 0;
+            checklistName.value = '';
+          }
+        },
+        (responseData) {
+          final data = responseData is Map ? responseData['data'] : responseData;
+          if (data is List) {
+            checklist.value = data;
+          } else if (checklist.isEmpty) {
+            checklist.value = [];
+          }
+          if (responseData is Map) {
+            checklistCanClose.value = responseData['can_close'] != false;
+            checklistRequiredPending.value =
+                int.tryParse('${responseData['required_pending'] ?? 0}') ?? 0;
+            checklistName.value = '${responseData['template_name'] ?? ''}';
+          }
+        },
+      );
+    } catch (_) {
+      if (checklist.isEmpty) {
+        checklist.value = [];
+        checklistCanClose.value = true;
+        checklistRequiredPending.value = 0;
+        checklistName.value = '';
+      }
+    } finally {
+      checklistLoading.value = false;
+    }
+  }
+
+  /// Saves every locally-checked item in one request instead of posting
+  /// per-item as the engineer taps each row.
+  Future<Map<String, dynamic>> saveChecklistBatch(
+    BuildContext context,
+    List<Map<String, dynamic>> items,
+    Map<int, File> photos, {
+    int? serviceId,
+  }) async {
+    final result =
+        await qc.completeChecklistBatch(context, items, photos, serviceId: serviceId);
+    return result.fold(
+      (failure) => {'success': false, 'message': failure.message},
+      (responseData) {
+        if (responseData is Map) {
+          final data = responseData['data'];
+          if (data is List && data.isNotEmpty) {
+            checklist.value = data;
+          }
+          checklistCanClose.value = responseData['can_close'] != false;
+          checklistRequiredPending.value =
+              int.tryParse('${responseData['required_pending'] ?? 0}') ?? 0;
+        }
+        return Map<String, dynamic>.from(
+            responseData is Map ? responseData : {});
+      },
+    );
   }
 
   // ── PMS ─────────────────────────────────────────────────────────────
@@ -140,10 +217,10 @@ class ServiceController extends GetxController {
     }
   }
   @override
-  Future<void> serviceList(BuildContext context) async {
+  Future<void> serviceList(BuildContext context, {bool showLoader = true}) async {
     print('fetching 1 api');
     try {
-      isLoading.value = true;
+      if (showLoader) isLoading.value = true;
       final result = await qc.customerServiceList(context);
       print(result);
       result.fold((failure) {
@@ -212,7 +289,17 @@ class ServiceController extends GetxController {
         updateRequest.value = responseData;
         errorMessage3.value = '';
         isLoading3.value = false;
-        return  responseData;
+        if (responseData is Map &&
+            responseData['error'] != null &&
+            responseData['success'] != true) {
+          return {
+            'success': false,
+            'message': responseData['error']?.toString() ??
+                responseData['message']?.toString() ??
+                'Update failed',
+          };
+        }
+        return responseData;
       });
     } catch (e) {
       isLoading3.value = false;
@@ -221,6 +308,82 @@ class ServiceController extends GetxController {
         'success': false,
         'message': e.toString()
       }; // Return an error response
+    }
+  }
+  Future<Map<String, dynamic>> cancelServiceRequest(
+      BuildContext context, Map<String, dynamic> body) async {
+    try {
+      isLoading3.value = true;
+      final result = await qc.cancelServiceRequest(context, body);
+      return result.fold((failure) {
+        isLoading3.value = false;
+        errorMessage3.value = 'Error: ${failure.message}';
+        return {'success': false, 'message': failure.message};
+      }, (responseData) {
+        errorMessage3.value = '';
+        isLoading3.value = false;
+        return responseData is Map<String, dynamic>
+            ? responseData
+            : {'success': false, 'message': 'Unexpected response'};
+      });
+    } catch (e) {
+      isLoading3.value = false;
+      errorMessage3.value = 'An error occurred: ${e.toString()}';
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> reopenServiceRequest(
+      BuildContext context, Map<String, dynamic> body) async {
+    try {
+      isLoading3.value = true;
+      final result = await qc.reopenServiceRequest(context, body);
+      return result.fold((failure) {
+        isLoading3.value = false;
+        errorMessage3.value = 'Error: ${failure.message}';
+        return {'success': false, 'message': failure.message};
+      }, (responseData) {
+        errorMessage3.value = '';
+        isLoading3.value = false;
+        return responseData is Map<String, dynamic>
+            ? responseData
+            : {'success': false, 'message': 'Unexpected response'};
+      });
+    } catch (e) {
+      isLoading3.value = false;
+      errorMessage3.value = 'An error occurred: ${e.toString()}';
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchServiceById(
+      BuildContext context, int serviceId) async {
+    try {
+      isLoading2.value = true;
+      final result = await qc.fetchServiceById(context, serviceId);
+      return result.fold((failure) {
+        isLoading2.value = false;
+        errorMessage2.value = 'Error: ${failure.message}';
+        return null;
+      }, (responseData) {
+        isLoading2.value = false;
+        errorMessage2.value = '';
+        final data = responseData is Map ? responseData['data'] : null;
+        if (data is List && data.isNotEmpty && data.first is Map) {
+          return Map<String, dynamic>.from(data.first as Map);
+        }
+        if (data is Map &&
+            (data['id'] != null ||
+                data['service_id'] != null ||
+                data['serviceRequestId'] != null)) {
+          return Map<String, dynamic>.from(data);
+        }
+        return null;
+      });
+    } catch (e) {
+      isLoading2.value = false;
+      errorMessage2.value = 'An error occurred: ${e.toString()}';
+      return null;
     }
   }
   Future<Map<String, dynamic>> feedbackServiceRequest(BuildContext context, Map<String, dynamic> body) async {
@@ -253,10 +416,11 @@ class ServiceController extends GetxController {
       }; // Return an error response
     }
   }
-  Future<void> getfeedback (BuildContext context, int serviceId) async {
+  Future<void> getfeedback(BuildContext context, int serviceId,
+      {bool showLoader = true}) async {
     print('fetching qd_id api');
     try {
-      feedbackLoading.value = true;
+      if (showLoader) feedbackLoading.value = true;
       final result = await qc.getserviceFeedback(context,serviceId);
       print(result);
 
@@ -279,11 +443,14 @@ class ServiceController extends GetxController {
       feederrorMessage.value = 'An error occurred: ${e.toString()};';
     }
   }
-  Future<void> getWorkflow (BuildContext context, int serviceId) async {
+  Future<void> getWorkflow(BuildContext context, int serviceId,
+      {bool showLoader = true}) async {
     print('fetching qd_id api');
     try {
-      workLoading.value = true;
-      workFlow.value = [];
+      if (showLoader) {
+        workLoading.value = true;
+        workFlow.value = [];
+      }
       final result = await qc.getServiceWorkFlow(context,serviceId);
       print(result);
 

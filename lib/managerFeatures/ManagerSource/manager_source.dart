@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dartz/dartz.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +19,10 @@ abstract class ManagerServiceSourceRepository {
   Future<Either<Failure, dynamic>> actionList(BuildContext context,Serviceid);
   Future<Either<Failure, dynamic>> customerList(BuildContext context);
   Future<Either<Failure, dynamic>> customerEquipmentList(BuildContext context, int customerId);
-  Future<Either<Failure, dynamic>> raiseRequest(BuildContext context, Map<String, dynamic> body);
+  /// Manager/engineer region-scoped list (no customer id) — same filter idea as services.
+  Future<Either<Failure, dynamic>> regionEquipmentList(BuildContext context);
+  Future<Either<Failure, dynamic>> raiseRequest(
+      BuildContext context, Map<String, dynamic> body, {File? image});
   Future<Either<Failure, dynamic>> overview(BuildContext context);
 
   // PMS
@@ -26,11 +30,26 @@ abstract class ManagerServiceSourceRepository {
       BuildContext context, Map<String, dynamic> body);
   Future<Either<Failure, dynamic>> pmsUpcoming(BuildContext context,
       {int withinDays = 30, int? customerId, int? equipmentId});
+  Future<Either<Failure, dynamic>> pmsContractVisits(BuildContext context,
+      {required String contractId, String status = 'all'});
   Future<Either<Failure, dynamic>> pmsReschedule(
       BuildContext context, Map<String, dynamic> body);
   Future<Either<Failure, dynamic>> pmsConvertToService(
       BuildContext context, Map<String, dynamic> body);
   Future<Either<Failure, dynamic>> pmsRefreshOverdue(BuildContext context);
+  Future<Either<Failure, dynamic>> pmsChecklistForEquipment(
+      BuildContext context, int equipmentId);
+
+  // AERB
+  Future<Either<Failure, dynamic>> aerbUpcoming(BuildContext context,
+      {int? withinDays});
+
+  Future<Either<Failure, dynamic>> generateServiceReport(
+      BuildContext context, int serviceId,
+      {String shockCount = '',
+      String emseCount = '',
+      String arrival = '',
+      String departure = ''});
 }
 
 class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
@@ -47,14 +66,19 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
     try {
       id = await getUserName();
       final headers = await ApiHelper.getHeaders();
-      final url = Uri.parse(
-          '${URLConst.baseURL}${URLConst.managerServices}/$serviceid');
+      // List-all: use /all so older servers with required {serviceId} still match.
+      // Single: get_service_request/{id}
+      final path = (serviceid == null ||
+              '$serviceid' == 'null' ||
+              '$serviceid'.isEmpty)
+          ? '${URLConst.managerServices}/all'
+          : '${URLConst.managerServices}/$serviceid';
+      final url = Uri.parse('${URLConst.baseURL}$path');
       print(url);
       final response = await http.get(
         url,
         headers: headers,
       );
-      //  print("List fetched: ${response.body}");
 
       if (response.statusCode == 401) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -71,14 +95,34 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
         ));
       }
 
-      if (response.statusCode == 200) {
-        // print("Opportunity List fetched: ${response.body}");
-        final Map<String, dynamic> jsonResponse = json.decode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 404) {
+        // 404 with empty body treated as empty list (stale route cache)
+        Map<String, dynamic> jsonResponse;
+        try {
+          final decoded = json.decode(response.body);
+          jsonResponse = decoded is Map<String, dynamic>
+              ? decoded
+              : {'status': true, 'data': <dynamic>[]};
+        } catch (_) {
+          jsonResponse = {'status': true, 'data': <dynamic>[]};
+        }
+        if (jsonResponse['data'] is! List) {
+          jsonResponse['data'] = <dynamic>[];
+        }
         return Right(jsonResponse);
       } else {
+        // Surface API error body (e.g. 500 SQL) for debugging
+        String msg = 'Failed to fetch service list';
+        try {
+          final body = json.decode(response.body);
+          if (body is Map) {
+            msg = (body['error'] ?? body['message'] ?? msg).toString();
+          }
+        } catch (_) {}
+        print('serviceList HTTP ${response.statusCode}: ${response.body}');
         return Left(Failure(
           statusCode: response.statusCode,
-          message: 'Failed to fetch Opportunity list data',
+          message: msg,
         ));
       }
     } catch (e) {
@@ -239,6 +283,37 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
   }
 
   @override
+  Future<Either<Failure, dynamic>> regionEquipmentList(
+      BuildContext context) async {
+    try {
+      final headers = await ApiHelper.getHeaders();
+      final prefs = await SharedPreferences.getInstance();
+      final userId = prefs.getInt('userId');
+      // Pass logged-in userId: equipmentList/{userId}
+      // API uses auth role — manager → region contracts; NSM → all; customer → self
+      final url = Uri.parse(
+          '${URLConst.baseURL}${URLConst.Equipment_list}${userId ?? ''}');
+      print(url);
+      final response = await http.get(url, headers: headers);
+
+      if (response.statusCode == 401) {
+        UnauthDilogbox();
+        return Left(Failure(statusCode: 401, message: 'Unauthorized access'));
+      }
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> jsonResponse = json.decode(response.body);
+        return Right(jsonResponse);
+      }
+      return Left(Failure(
+        statusCode: response.statusCode,
+        message: 'Failed to fetch region equipment list',
+      ));
+    } catch (e) {
+      return Left(Failure(statusCode: 500, message: 'Error occurred: $e'));
+    }
+  }
+
+  @override
   Future<Either<Failure, dynamic>> overview(BuildContext context) async {
     try {
       final headers = await ApiHelper.getHeaders();
@@ -266,7 +341,7 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
 
   @override
   Future<Either<Failure, dynamic>> raiseRequest(
-      BuildContext context, Map<String, dynamic> body) async {
+      BuildContext context, Map<String, dynamic> body, {File? image}) async {
     try {
       final headers = await ApiHelper.getHeaders();
       final url = Uri.parse('${URLConst.baseURL}${URLConst.storeService}');
@@ -278,6 +353,9 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
           request.fields[key] = value.toString();
         }
       });
+      if (image != null) {
+        request.files.add(await http.MultipartFile.fromPath('image', image.path));
+      }
       request.headers.addAll(headers);
 
       final streamedResponse = await request.send();
@@ -372,6 +450,21 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
   }
 
   @override
+  Future<Either<Failure, dynamic>> pmsContractVisits(
+    BuildContext context, {
+    required String contractId,
+    String status = 'all',
+  }) async {
+    final qs = <String, String>{
+      'contract_id': contractId.trim(),
+      'status': status,
+    };
+    final query =
+        qs.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
+    return _getJson(context, '${URLConst.pms_contract_visits}?$query');
+  }
+
+  @override
   Future<Either<Failure, dynamic>> pmsReschedule(
       BuildContext context, Map<String, dynamic> body) async {
     return _postJson(context, URLConst.pms_reschedule, body);
@@ -387,6 +480,68 @@ class ManagerServiceSourceImpl implements ManagerServiceSourceRepository {
   Future<Either<Failure, dynamic>> pmsRefreshOverdue(
       BuildContext context) async {
     return _getJson(context, URLConst.pms_refresh_overdue);
+  }
+
+  @override
+  Future<Either<Failure, dynamic>> pmsChecklistForEquipment(
+      BuildContext context, int equipmentId) async {
+    return _getJson(
+        context, '${URLConst.pmsChecklistForEquipment}$equipmentId');
+  }
+
+  @override
+  Future<Either<Failure, dynamic>> aerbUpcoming(
+    BuildContext context, {
+    int? withinDays,
+  }) async {
+    final qs = <String>[];
+    if (withinDays != null) qs.add('within_days=$withinDays');
+    final query = qs.isEmpty ? '' : '?${qs.join('&')}';
+    return _getJson(context, '${URLConst.aerb_upcoming}$query');
+  }
+
+  @override
+  Future<Either<Failure, dynamic>> generateServiceReport(
+      BuildContext context, int serviceId,
+      {String shockCount = '',
+      String emseCount = '',
+      String arrival = '',
+      String departure = ''}) async {
+    try {
+      final headers = await ApiHelper.getHeaders();
+      final url =
+          Uri.parse('${URLConst.baseURL}${URLConst.generateServiceReport}');
+      final response = await http.post(
+        url,
+        headers: headers,
+        body: json.encode({
+          'service_id': serviceId,
+          'system_shock_count': shockCount,
+          'system_emse_count': emseCount,
+          'equipment_on_arrival': arrival,
+          'equipment_on_departure': departure,
+        }),
+      );
+      if (response.statusCode == 401) {
+        UnauthDilogbox();
+        return Left(Failure(statusCode: 401, message: 'Unauthorized access'));
+      }
+      if (response.statusCode == 200 ||
+          response.statusCode == 403 ||
+          response.statusCode == 500) {
+        final decoded = json.decode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return Right(decoded);
+        }
+        return Right({'success': false, 'message': 'Unexpected response'});
+      }
+      return Left(Failure(
+        statusCode: response.statusCode,
+        message: 'Failed to generate service report',
+      ));
+    } catch (e) {
+      return Left(Failure(statusCode: 500, message: 'Error: $e'));
+    }
   }
 
   // ─── shared JSON helpers ────────────────────────────────────────────

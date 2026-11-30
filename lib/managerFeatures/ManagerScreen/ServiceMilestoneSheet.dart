@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../ui/color/appColor.dart';
+import '../../ui/hw_safe.dart';
 import '../ManagerController/managerService_controller.dart';
 
 class ServiceMilestoneSheet extends StatelessWidget {
@@ -36,8 +37,10 @@ class ServiceMilestoneSheet extends StatelessWidget {
           topRight: Radius.circular(22),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      child: HwSafeBottom(
+        extra: 8,
+        child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,6 +149,7 @@ class ServiceMilestoneSheet extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

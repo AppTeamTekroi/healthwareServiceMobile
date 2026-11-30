@@ -86,6 +86,45 @@ class CommonStyles {
 
   }
 
+  static const Color listingFill = Color(0x59000000);
+
+  static ShapeBorder listingCardShape({Color border = Colors.white}) {
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: border, width: 1),
+    );
+  }
+
+  static BoxDecoration listingPanel({Color border = Colors.white}) {
+    return BoxDecoration(
+      color: listingFill,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: border, width: 1),
+    );
+  }
+
+  static Widget listingEmpty(String message) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      children: [
+        const SizedBox(height: 140),
+        Center(
+          child: Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.roboto(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   static Widget shimmerWidget() {
     return ListView.builder(
       itemCount: 2, // shimmer count

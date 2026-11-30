@@ -31,15 +31,12 @@ class _AddAddressWidgetState extends State<ContactWidget> {
   final EquipmentController equipmentController = Get.find<EquipmentController>(); // ✅ Use Get.find()
 
   Map<String, String> request_drop = {
-    "1": "Book a Service",
+    "1": "Breakdown",
     "2": "PMS",
     "3": "Enquiry",
   };
   String? requestType;
-  String? selectedValue;
   String? equipmentId;
-  final List<String> serviceTypes = ['Priority', 'Medium'];
-  final TextEditingController _dateController = TextEditingController();
 
   final TextEditingController _remarksController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
@@ -349,8 +346,7 @@ class _AddAddressWidgetState extends State<ContactWidget> {
                           // "equipmentId":widget.data['id'],
                           "service_type": requestType,
 
-                          "priority": selectedValue ?? serviceTypes[1],
-                          "service_date":  _dateController.text,
+                          "service_date":  DateTime.now().toIso8601String(),
                           // "AMC": 0,
                           "remarks":  _remarksController.text,
                         };

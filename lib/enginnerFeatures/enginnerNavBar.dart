@@ -3,28 +3,21 @@ import "package:flutter/material.dart";
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:healthware/Login/login_controller.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-
-
-import '../Login/loginScreen.dart';
-import '../customerFeatures/Screens/ContactScreen.dart';
-import '../customerFeatures/Screens/TrainingScreen.dart';
 import '../customerFeatures/controller/global_controller.dart';
 import '../customerFeatures/equipmentWidget/notificationWidget.dart';
-import '../ui/Buttons/button.dart';
+import '../ui/ProfileBottomSheet.dart';
 import '../ui/assets/app_assets.dart';
 import '../ui/color/appColor.dart';
+import '../ui/loading.dart';
 import 'Engcontroller/enginnerService_controller.dart';
-import 'EnginnerHomeScreen/ContactScreen.dart';
+import 'Engcontroller/enginnerSpare_controlller.dart';
 import 'EnginnerHomeScreen/EnginnerDashBoard.dart';
 import 'EnginnerHomeScreen/EnginnerServiceScreen.dart';
 import 'EnginnerHomeScreen/ProfileScreen.dart';
 import 'EnginnerHomeScreen/SparesScreen.dart';
 import 'EnginnerHomeScreen/TrainingScreen.dart';
 import 'engineeruserController.dart';
-
-
 
 class EnginnerBottomNav extends StatefulWidget {
   const EnginnerBottomNav({Key? key}) : super(key: key);
@@ -37,62 +30,86 @@ class _BottomNavState extends State<EnginnerBottomNav> {
   LoginController lc = Get.put(LoginController());
   GlobalController gc =  Get.put(GlobalController());
   EnginnerserviceController serviceController = Get.put(EnginnerserviceController());
+  EnginnerSpareController spareController = Get.put(EnginnerSpareController());
 
 
   @override
   void initState() {
     super.initState();
-    getUserName();
-    serviceController.engineerServiceList(context);
-
-    gc.profileList();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prefetch());
   }
-  int _selectedIndex = 0;
-  bool _isProfileSelected = false;
 
-  List<Widget> pages = [
-    // EngDashboard(),
-    Enginnerservicescreen(),
-    SparesScreen(),
-    EngTrainingscreen(),
-    // EngContactScreen(),
-    EngProfile(),
-  ];
+  Future<void> _prefetch() async {
+    LoadingOverlay.show('Loading...');
+    try {
+      await Future.wait([
+        serviceController.engineerServiceList(context),
+        spareController.RequestedSpares(context, null),
+        spareController.SpareList(context),
+        gc.profileList(),
+      ]);
+    } finally {
+      LoadingOverlay.hide();
+    }
+  }
+
+  Future<void> _refreshCurrentTab() async {
+    if (!mounted) return;
+    LoadingOverlay.show('Refreshing...');
+    try {
+      switch (_selectedIndex) {
+        case 0:
+          await Future.wait([
+            serviceController.engineerServiceList(context),
+            spareController.RequestedSpares(context, null),
+          ]);
+          break;
+        case 1:
+          await serviceController.engineerServiceList(context);
+          break;
+        case 2:
+          await spareController.RequestedSpares(context, null);
+          break;
+        case 3:
+          break;
+        case 4:
+          await gc.profileList();
+          break;
+      }
+    } finally {
+      LoadingOverlay.hide();
+    }
+  }
+
+  int _selectedIndex = 0;
+
+  List<Widget> get pages => [
+        EngineerDashboard(onOpenAllServices: () => _onItemTapped(1)),
+        Enginnerservicescreen(),
+        SparesScreen(),
+        EngTrainingscreen(),
+        EngProfile(),
+      ];
 
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
-      _isProfileSelected = false;
       uc.pageNumber.value = index;
     });
   }
   Future<bool> _onWillPop() async {
     if (_selectedIndex != 0) {
-      // If the current page is not the HomeScreen, navigate back to it.
       setState(() {
         _selectedIndex = 0;
       });
       uc.pageNumber.value = 0;
-      return false; // Do not exit the app.
+      return false;
     }
-    return true; // Exit the app if already on the HomeScreen.
+    return true;
   }
-  String name = "Loading...";
 
-  Future<void> getUserName() async {
-
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    String? storedName = prefs.getString('name');
-    print("Fetched Name from SharedPreferences: $storedName"); // Debug log
-
-    setState(() {
-      name = storedName ?? 'Unknown';
-    });
-    print("Updated Name in UI: $name"); // Debug log
-  }
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
     final w = MediaQuery.of(context).size.width;
 
 
@@ -112,74 +129,100 @@ class _BottomNavState extends State<EnginnerBottomNav> {
 
         appBar: AppBar(
           backgroundColor: Colors.white,
-
+          surfaceTintColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
           automaticallyImplyLeading: false,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(height: 1, color: AppColors.hwSlate200),
+          ),
           title: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [
-                  SizedBox(width: w*0.03),
-
+                  SizedBox(width: w * 0.03),
                   Image.asset(AppImagePaths.applogo, width: 47, height: 20),
-                  SizedBox(width: w*0.02),
+                  SizedBox(width: w * 0.02),
                   Text(
-                    "SERVICE AND SUPPORT",
+                    'SERVICE AND SUPPORT',
                     style: GoogleFonts.oswald(
-                        fontSize: 15, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.hwSlate900,
+                    ),
                   ),
                 ],
-              ), // Replace with your logo
+              ),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: w *0.0002),
-                child: GestureDetector(
-                    onTap: ()=> showModalBottomSheet(
-                      isScrollControlled: true,
-                      context: context,
-                      builder: (context) => Padding(
-                        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-                        child:  Notificationwidget(),
+                padding: EdgeInsets.only(right: w * 0.01),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // GestureDetector(
+                    //   onTap: _refreshCurrentTab,
+                    //   child: Icon(Icons.refresh_rounded,
+                    //       size: 24, color: AppColors.hwSlate900),
+                    // ),
+                    // const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => showModalBottomSheet(
+                        useSafeArea: true,
+                        isScrollControlled: true,
+                        context: context,
+                        backgroundColor: Colors.white,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.vertical(top: Radius.circular(16)),
+                        ),
+                        builder: (context) => Padding(
+                          padding: EdgeInsets.only(
+                              bottom: MediaQuery.of(context).viewInsets.bottom),
+                          child: Notificationwidget(),
+                        ),
                       ),
-                    ),
-
-                    child:
-                    Stack(
-                      children: [
-                        Image.asset(AppImagePaths.bell, height: h*0.09, width: w*0.05), // Bell icon
-                        Positioned(
-                          right: 0,
-                          top: 0,
-                          child: Container(
-                            width:  w*0.025, // Adjust size as needed
-                            height:  h*0.08,
-                            decoration: BoxDecoration(
-                              color: Colors.red, // Notification dot color
-                              shape: BoxShape.circle,
+                      child: Stack(
+                        children: [
+                          Icon(Icons.notifications_none_rounded,
+                              size: 24, color: AppColors.hwSlate900),
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    )
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => ProfileBottomSheet.show(context),
+                      child: Icon(Icons.account_circle_outlined,
+                          size: 26, color: AppColors.hwSlate900),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          leading: Builder(
-            builder: (context) => GestureDetector(
-              onTap: () {
-                Scaffold.of(context).openDrawer();
-              },
-              child: Padding(
-                padding: EdgeInsets.all(18),
-                child: Image.asset(AppImagePaths.menu, height: Get.height * 0.05, width: Get.width * 005),
-              ),
-            ),
+        ),
+
+        body: ColoredBox(
+          color: AppColors.hwBg,
+          child: IndexedStack(
+            index: _selectedIndex,
+            children: pages,
           ),
         ),
 
-        body: _isProfileSelected ? EngProfile() : pages[_selectedIndex],
-
-        bottomNavigationBar:   ClipRect(
+        bottomNavigationBar: ClipRect(
 
           child: BottomNavigationBar(
             type: BottomNavigationBarType.fixed,
@@ -199,12 +242,13 @@ class _BottomNavState extends State<EnginnerBottomNav> {
             elevation: 0,
             backgroundColor: AppColors.white,
             items: <BottomNavigationBarItem>[
-              // BottomNavigationBarItem(
-              //   icon: _buildNavIcon(AppImagePaths.icon1, false),
-              //   activeIcon: _buildNavIcon(AppImagePaths.icon1, true),
-              //   label: 'Dashboard',
-              // ),
-
+              BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard_outlined,
+                    size: 24, color: AppColors.text),
+                activeIcon: Icon(Icons.dashboard_rounded,
+                    size: 24, color: AppColors.primary),
+                label: 'Dashboard',
+              ),
               BottomNavigationBarItem(
                 icon: _buildNavIcon(AppImagePaths.icon3, false),
                 activeIcon: _buildNavIcon(AppImagePaths.icon3, true),
@@ -220,131 +264,15 @@ class _BottomNavState extends State<EnginnerBottomNav> {
                 activeIcon: _buildNavIcon(AppImagePaths.icon4, true),
                 label: 'Training',
               ),
-              // BottomNavigationBarItem(
-              //   icon: _buildNavIcon(AppImagePaths.icon5, false),
-              //   activeIcon: _buildNavIcon(AppImagePaths.icon5, true),
-              //   label: 'Contact',
-              // ),
               BottomNavigationBarItem(
                 icon:  Icon(Icons.perm_identity, color:  Colors.black,size: 24,),
-                //  _buildNavIcon(AppImagePaths.icon4, false),
                 activeIcon: Icon(Icons.perm_identity, color: AppColors.primary),
-                //  _buildNavIcon(AppImagePaths.icon4, true),
                 label: 'Profile',
               ),
             ],
 
             currentIndex: _selectedIndex,  // Ensure valid index
             onTap: _onItemTapped,
-          ),
-        ),
-
-        drawer: SizedBox(
-
-          width: w*0.6,
-
-          child: Drawer(
-            backgroundColor: Colors.white,
-
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                DrawerHeader(
-                  decoration: BoxDecoration(color: Colors.white),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        radius: 26,
-                        backgroundColor: Colors.white,
-                        child: ClipOval(
-                          child: Image.asset(AppImagePaths.kims, fit: BoxFit.cover, width: 50, height: 50),
-                        ),
-                      ),
-                      SizedBox(height: 10),
-                      Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      Text("$name@gmail.com", style: TextStyle(fontSize: 14, color: Colors.grey)),
-                    ],
-                  ),
-                ),
-                ListTile(
-                  leading: Icon(Icons.perm_identity, color: Colors.grey[600]),
-                  title: Text('Profile', style: GoogleFonts.roboto(fontWeight: FontWeight.w500, color: AppColors.text)),
-                  onTap: () {
-                    setState(() {
-                      _isProfileSelected = true; // Show Profile Page
-                    });
-                    Navigator.pop(context);
-                  },
-                ),
-
-                ListTile(
-                  leading: Image.asset(AppImagePaths.icon3, width: 24),
-                  title: Text('Service'),
-                  onTap: () {
-                    _onItemTapped(2);
-                    Navigator.pop(context);
-                  },
-                ),
-                ListTile(
-                  leading: Image.asset(AppImagePaths.icon4, width: 24),
-                  title: Text('Training'),
-                  onTap: () {
-                    _onItemTapped(3);
-                    Navigator.pop(context);
-                  },
-                ),
-                // ListTile(
-                //   leading: Image.asset(AppImagePaths.icon5, width: 24),
-                //   title: Text('Contact'),
-                //   onTap: () {
-                //     _onItemTapped(4);
-                //     Navigator.pop(context);
-                //   },
-                // ),
-                SizedBox(height: h*0.25,),
-                Padding(
-                    padding: const EdgeInsets.only(left: 20,right: 20),
-                    child: ButtonBS(
-
-                        title: 'Logout',
-                        textColor: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        width: w * 0.8,
-                        height: h * 0.055,
-                        // width: width * 0.39,
-                        // height: height * 0.04,
-                        padding: 5.0,
-                        backgroundColor: AppColors.primary,
-                        borderRadius: 25,
-                        prefixIcon: Icons.logout,
-                        prefixIconColor:  Colors.white,
-                        separatePrefixIcon: 6,
-
-                        onPressed: () async {
-                          final response = await lc.logOutUser();
-                          if(response == true) {
-                            final SharedPreferences prefs =
-                            await SharedPreferences.getInstance();
-                            await prefs.setString('token', '');
-                            await prefs.setInt('userId', 0);
-                            await prefs.setString('name', '');
-                            await prefs.setInt('loginType', 0);
-
-                            String? accessToken = prefs.getString('access_token');
-                            print(
-                                'Access Token after clearing: $accessToken');
-                            Get.offAll(() => const LoginScreen());
-                          }else{
-                            Get.snackbar("Unable to LogOut", "Try again !");
-                          }
-                        })
-
-
-                ),
-              ],
-            ),
           ),
         ),
       ),

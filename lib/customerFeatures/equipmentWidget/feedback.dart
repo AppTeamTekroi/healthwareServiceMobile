@@ -5,6 +5,7 @@ import 'package:healthware/customerFeatures/controller/service_controller.dart';
 import 'package:healthware/ui/color/appColor.dart';
 
 import '../../ui/Buttons/button.dart';
+import '../../ui/hw_safe.dart';
 import '../../ui/loading.dart';
 import '../../ui/widgets/CommonWidget.dart';
 import 'package:get/get.dart';
@@ -49,7 +50,8 @@ class _FeedbackSurveyState extends State<FeedbackSurvey> {
           .of(context)
           .size
           .height;
-      return Container(
+      return HwSafeBottom(
+        child: Container(
         width: width,
         height: height * 0.45,
 
@@ -181,6 +183,11 @@ class _FeedbackSurveyState extends State<FeedbackSurvey> {
                                       Get.back();
                                       CommonStyles.showSnackbar(status: response['success'], message: response['message']);
                                       serviceController.serviceList(context);
+                                      final sid = widget.data['serviceRequestId'] ?? widget.data['id'];
+                                      final id = sid is int ? sid : int.tryParse('${sid ?? ''}');
+                                      if (id != null) {
+                                        await serviceController.getfeedback(context, id);
+                                      }
                                     } else {
                                       Get.back();
 
@@ -212,6 +219,7 @@ class _FeedbackSurveyState extends State<FeedbackSurvey> {
                       ),
                     ] ),
         ),
+      ),
       ),
     );
   }

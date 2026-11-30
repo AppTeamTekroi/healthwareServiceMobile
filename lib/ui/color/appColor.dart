@@ -31,4 +31,8 @@ class AppColors {
   static const Color pillRedFg = Color(0xFFED2327);
   static const Color pillBlueBg = Color(0xFFDBEAFE);
   static const Color pillBlueFg = Color(0xFF1D4ED8);
+
+
+  static const Color Red = Color(0xFFF1060C);
+
 }

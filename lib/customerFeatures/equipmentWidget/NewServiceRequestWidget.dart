@@ -14,13 +14,17 @@ import 'package:multi_dropdown/multi_dropdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../ui/color/appColor.dart';
+import '../../core/breakdown_master.dart';
+import '../../core/logindetail.dart';
 import '../../ui/Buttons/button.dart';
+import '../../ui/fault_menu_item.dart';
 import '../../ui/ResponseDialogBox.dart';
+import '../../ui/hw_safe.dart';
 import '../../ui/loading.dart';
 import '../../ui/widgets/CommonWidget.dart';
+import '../Screens/CustomerEnquiryScreen.dart';
 import '../controller/equipment_controller.dart';
 import '../controller/service_controller.dart';
-import 'package:intl/intl.dart';
 
 class NewServiceRequestWidget extends StatefulWidget {
   final bool fromEquipment;
@@ -52,7 +56,7 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
   ServiceController serviceController = Get.put(ServiceController());
 
   Map<String, String> request_drop = {
-    "1": "Book a Service",
+    "1": "Breakdown",
     "2": "PMS",
     "3": "Enquiry",
   };
@@ -60,11 +64,7 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
 
     tellusissue = '';
 
-    selectedValue = '';
-
     enquirydetail = '';
-
-    selectedValue = '';
 
     _otherIssueController.clear();
 
@@ -89,9 +89,8 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
 
   String? enquirydetail;
 
-  String? selectedValue = '2';
   String? equipmentId;
-  String? customerId;
+  int? customerId;
   String? bpCode;
 
   int? contracStatus;
@@ -102,14 +101,18 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
   bool _loading = true;
 
   String? warrentytill;
+  String? warrantyStart;
   String? contracttill;
+  String? totalWarranty;
+  String? inclusions;
+  String? exclusions;
 
   String? hospitalValue;
   String? productCategory;
   String? departValue;
   List<String> faultCategory = [];
 
-  final List<String> faultCategories = const [
+  List<String> faultCategories = const [
     'Main',
     'Ultrasound',
     'X-ray',
@@ -143,8 +146,6 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
   ];
 
   final List<String> serviceTypes = ['Low', 'Medium', 'High'];
-  // Service date (yyyy-MM-dd)
-  final TextEditingController _serviceDateController = TextEditingController();
   // "Specify the issue" — shown when Tell Us Issue == Others (tellusissue='3')
   final TextEditingController _otherIssueController = TextEditingController();
   // "Specify the fault" — shown when Fault Category == Others
@@ -156,23 +157,46 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
   void initState() {
     super.initState();
     // _check();
-    if (equipmentController.filteredList.isNotEmpty) {
-      var firstEntry = equipmentController.filteredList.first;
-      equipmentId = firstEntry['id'].toString();
-      contracStatus = firstEntry['contract_status'];
-      contract = firstEntry['contract_end_date'];
-      Warrenty = firstEntry['warranty_status'];
-      customerId = firstEntry['customerId'];
-      bpCode = firstEntry['bp_code'];
-      warrentytill = firstEntry['expiry_of_warranty'];
-      contracttill = firstEntry['bp_code'];
-    }
-    _serviceDateController.text = DateFormat('yyyy-MM-dd').format(DateTime.now());
     if (widget.enquiry == true) {
       requestType = '3';
-      selectedValue = '';
       enquirydetail = '1';
+      _loadEnquiryCustomer();
+    } else {
+      _bootstrapEquipment();
     }
+  }
+
+  Future<void> _loadEnquiryCustomer() async {
+    final user = await LoginHelper.getUser();
+    if (!mounted) return;
+    final id = user['id'];
+    setState(() {
+      customerId = id is int ? id : int.tryParse('$id');
+    });
+  }
+
+  Future<void> _bootstrapEquipment() async {
+    if (equipmentController.filteredList.isEmpty) {
+      await equipmentController.equipmentList();
+    }
+    if (!mounted) return;
+    final options = _equipmentOptions;
+    if (options.isNotEmpty) {
+      setState(() => _applyEquipmentEntry(options.first));
+      await _loadBreakdowns();
+    }
+  }
+
+  Future<void> _loadBreakdowns() async {
+    final eqId = int.tryParse('${equipmentId ?? ''}');
+    final names = await fetchBreakdownNames(equipmentId: eqId);
+    if (!mounted) return;
+    setState(() {
+      faultCategories = names;
+      faultCategory = [];
+      _otherFaultController.clear();
+      _faultCategoryController = MultiSelectController<String>();
+    });
   }
 
   // bool? isNotToday;
@@ -232,15 +256,465 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
   File? selectedImage;
   bool isLoading = false;
 
-  final MultiSelectController<String> _faultCategoryController =
-  MultiSelectController<String>();
+  MultiSelectController<String> _faultCategoryController =
+      MultiSelectController<String>();
 
   // Currently ticked upcoming PMS schedule (single-select).
   int? _selectedPmsScheduleId;
 
   int? _asInt(dynamic v) {
+    if (v == null) return null;
     if (v is int) return v;
-    return int.tryParse('${v ?? ''}');
+    return int.tryParse('$v'.trim());
+  }
+
+  /// Supports legacy equipment rows and contract-centric API rows
+  /// (`data[]` with nested `equipment`).
+  Map<String, dynamic> _equipmentMap(dynamic entry) {
+    if (entry is! Map) return <String, dynamic>{};
+    final map = Map<String, dynamic>.from(entry);
+    if (map['equipment'] is Map) {
+      return Map<String, dynamic>.from(map['equipment'] as Map);
+    }
+    return map;
+  }
+
+  String? _equipmentPkOf(dynamic entry) {
+    if (entry is! Map) return null;
+    final eq = _equipmentMap(entry);
+    final pk = entry['equipment_pk'] ?? eq['id'] ?? entry['id'];
+    final s = '${pk ?? ''}'.trim();
+    return s.isEmpty || s == 'null' ? null : s;
+  }
+
+  /// Dropdown label: equipment_id + name (e.g. "1001001 - ESWL").
+  String _equipmentLabel(dynamic entry) {
+    final eq = _equipmentMap(entry);
+    final id = '${eq['equipment_id'] ?? entry['equipment_id'] ?? ''}'.trim();
+    final name = '${eq['equipment'] ?? ''}'.trim();
+    final serial = '${eq['serial_no'] ?? entry['serial_no'] ?? ''}'.trim();
+    final model = '${eq['model'] ?? ''}'.trim();
+
+    if (id.isNotEmpty &&
+        name.isNotEmpty &&
+        name != 'null' &&
+        !name.startsWith('{')) {
+      return '$id - $name';
+    }
+    if (name.isNotEmpty &&
+        name != 'null' &&
+        !name.startsWith('{') &&
+        serial.isNotEmpty &&
+        serial != 'null') {
+      return '$name - $serial';
+    }
+    if (name.isNotEmpty && name != 'null' && !name.startsWith('{')) {
+      return model.isNotEmpty ? '$name ($model)' : name;
+    }
+    if (id.isNotEmpty) return id;
+    return 'Equipment';
+  }
+
+  /// Unique equipment options (multiple contracts may share one equipment).
+  List<dynamic> get _equipmentOptions {
+    final seen = <String>{};
+    final out = <dynamic>[];
+    for (final e in equipmentController.filteredList) {
+      final pk = _equipmentPkOf(e);
+      if (pk == null || seen.contains(pk)) continue;
+      seen.add(pk);
+      out.add(e);
+    }
+    return out;
+  }
+
+  bool _dateStillValid(dynamic raw) {
+    if (raw == null) return false;
+    final s = '$raw'.trim();
+    if (s.isEmpty ||
+        s.toLowerCase() == 'null' ||
+        s.toLowerCase() == 'na' ||
+        s == '-') {
+      return false;
+    }
+    DateTime? d = DateTime.tryParse(s);
+    if (d == null) {
+      // dd-MM-yyyy / dd/MM/yyyy
+      final parts = s.split(RegExp(r'[-/]'));
+      if (parts.length == 3) {
+        final a = int.tryParse(parts[0]);
+        final b = int.tryParse(parts[1]);
+        final c = int.tryParse(parts[2]);
+        if (a != null && b != null && c != null) {
+          if (parts[0].length == 4) {
+            d = DateTime(a, b, c);
+          } else {
+            d = DateTime(c, b, a);
+          }
+        }
+      }
+    }
+    if (d == null) return false;
+    final today = DateTime.now();
+    final endDay = DateTime(d.year, d.month, d.day);
+    final todayDay = DateTime(today.year, today.month, today.day);
+    return !endDay.isBefore(todayDay);
+  }
+
+  String? _cleanText(dynamic raw) {
+    final s = '${raw ?? ''}'.trim();
+    if (s.isEmpty ||
+        s.toLowerCase() == 'null' ||
+        s.toLowerCase() == 'na' ||
+        s == '-') {
+      return null;
+    }
+    return s;
+  }
+
+  void _applyEquipmentEntry(dynamic entry) {
+    if (entry == null) return;
+    // Prefer active contract when multiple rows share the same equipment
+    final pk = _equipmentPkOf(entry);
+    dynamic best = entry;
+    if (pk != null) {
+      for (final e in equipmentController.filteredList) {
+        if (_equipmentPkOf(e) != pk) continue;
+        final active = e is Map &&
+            (e['is_active'] == true ||
+                '${e['status_label'] ?? e['ContractStatus'] ?? ''}'
+                        .toLowerCase()
+                        .trim() ==
+                    'active' ||
+                e['status'] == 1 ||
+                e['status'] == '1' ||
+                e['contract_status'] == 1 ||
+                e['contract_status'] == '1');
+        if (active) {
+          best = e;
+          break;
+        }
+      }
+    }
+    if (best is! Map) return;
+    final eq = _equipmentMap(best);
+    equipmentId = _equipmentPkOf(best);
+    customerId = _asInt(
+        best['customerId'] ?? best['customer_id'] ?? eq['customerId']);
+    bpCode = best['bp_code'] ?? eq['bp_code'];
+
+    contract = _cleanText(best['ContractType'] ?? best['type_of_contract']);
+    totalWarranty = _cleanText(best['total_warranty'] ?? eq['total_warranty']);
+
+    // Warranty period: StartDate → warranty_expiry
+    warrantyStart = _cleanText(
+      best['StartDate'] ??
+          best['warranty_start'] ??
+          eq['Date_of_installation'] ??
+          eq['StartDate'],
+    );
+    warrentytill = _cleanText(
+      best['warranty_expiry'] ??
+          best['expiry_of_warranty'] ??
+          eq['expiry_of_warranty'] ??
+          eq['warranty_expiry'],
+    );
+    contracttill = _cleanText(
+      best['EndDate'] ??
+          best['contract_end_date'] ??
+          eq['contract_end_date'],
+    );
+
+    // Prefer date checks (reliable); use API flags when dates missing
+    final warrantyFlag =
+        _asInt(best['warranty_status'] ?? eq['warranty_status']);
+    final contractFlag =
+        _asInt(best['contract_status'] ?? eq['contract_status']);
+
+    if (warrentytill != null) {
+      Warrenty = _dateStillValid(warrentytill) ? 1 : 0;
+    } else {
+      Warrenty = warrantyFlag == 1 ? 1 : 0;
+    }
+
+    if (contracttill != null) {
+      contracStatus = _dateStillValid(contracttill) ? 1 : 0;
+    } else {
+      final namedActive = best['is_active'] == true ||
+          '${best['status_label'] ?? best['ContractStatus'] ?? ''}'
+                  .toLowerCase()
+                  .trim() ==
+              'active' ||
+          best['status'] == 1 ||
+          best['status'] == '1';
+      contracStatus = (contractFlag == 1 || namedActive) ? 1 : 0;
+    }
+
+    final inc = _cleanText(best['inclusions']);
+    final exc = _cleanText(best['exclusions']);
+    inclusions = inc;
+    exclusions = exc;
+  }
+
+  /// Always show cover: Under Warranty / Under Contract / Not under warranty.
+  Widget _contractStatusStrip() {
+    if (equipmentId == null) return const SizedBox.shrink();
+
+    final underWarranty = Warrenty == 1;
+    final underContract = contracStatus == 1;
+
+    Color accent;
+    String title;
+    String? line2;
+    String? line3;
+
+    if (underWarranty) {
+      accent = AppColors.pillGreenFg;
+      title = 'Under Warranty';
+      if (warrantyStart != null && warrentytill != null) {
+        line2 = '$warrantyStart → $warrentytill';
+      } else if (warrentytill != null) {
+        line2 = 'Warranty expiry: $warrentytill';
+      } else if (warrantyStart != null) {
+        line2 = 'Warranty start: $warrantyStart';
+      }
+      if (totalWarranty != null) {
+        line3 =
+            'Total warranty: $totalWarranty${_looksLikeYears(totalWarranty!) ? ' years' : ''}';
+      }
+    } else if (underContract) {
+      accent = AppColors.hwBlue;
+      title = 'Under Contract${contract != null ? ' · $contract' : ''}';
+      line2 = contracttill != null
+          ? 'Contract end: $contracttill'
+          : 'Active contract';
+      // Explicitly say warranty is over when we have expiry
+      if (warrentytill != null) {
+        line3 = 'Not under warranty (ended $warrentytill)';
+      } else {
+        line3 = 'Not under warranty';
+      }
+    } else {
+      accent = AppColors.hwSlate;
+      title = 'Not under warranty';
+      if (warrentytill != null) {
+        line2 = 'Warranty ended: $warrentytill';
+      }
+      if (contracttill != null) {
+        line3 = 'No active contract (ended $contracttill)';
+      } else {
+        line3 = 'No active contract';
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: underWarranty
+              ? const Color(0xFFF0FDF4)
+              : underContract
+                  ? const Color(0xFFEFF6FF)
+                  : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: underWarranty
+                ? const Color(0xFFBBF7D0)
+                : underContract
+                    ? const Color(0xFFBFDBFE)
+                    : AppColors.hwSlate200,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: GoogleFonts.roboto(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: accent,
+              ),
+            ),
+            if (line2 != null) ...[
+              const SizedBox(height: 3),
+              Text(
+                line2,
+                style: GoogleFonts.roboto(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.hwSlate,
+                ),
+              ),
+            ],
+            if (line3 != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                line3,
+                style: GoogleFonts.roboto(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.hwSlate,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _looksLikeYears(String v) {
+    final n = num.tryParse(v);
+    return n != null;
+  }
+
+  /// Light inclusions / exclusions block — shown just before Submit.
+
+  Widget _sectionLabel(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6, top: 2),
+      child: Text(
+        title,
+        style: GoogleFonts.roboto(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: AppColors.hwSlate,
+        ),
+      ),
+    );
+  }
+
+  /// Soft filled field used across the service request form.
+  Widget _fieldBox({required Widget child, double height = 46}) {
+    return Container(
+      width: double.infinity,
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F7FA),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.hwSlate200),
+      ),
+      child: child,
+    );
+  }
+
+  /// Compact service-type pills — equal 50:50 width in a row.
+  Widget _serviceTypeChip({
+    required String value,
+    required String label,
+  }) {
+    final selected = requestType == value;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          setState(() {
+            requestType = value;
+            clear();
+            enquiryClear();
+            if (value == '1') tellusissue = '1';
+          });
+          if (value == '2') _loadPmsForCurrentEquipment();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: double.infinity,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.primary.withOpacity(0.08)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.hwSlate200,
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.roboto(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: selected ? AppColors.primary : AppColors.hwSlate,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Light inclusions / exclusions block — shown just before Submit.
+  Widget _inclusionsExclusionsBeforeSubmit() {
+    if (equipmentId == null) return const SizedBox.shrink();
+    if (inclusions == null && exclusions == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: AppColors.hwSlate100.withOpacity(0.7),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.hwSlate200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (inclusions != null) ...[
+              Text(
+                'Inclusions',
+                style: GoogleFonts.roboto(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.hwSlate,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                inclusions!,
+                style: GoogleFonts.roboto(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.hwSlate900,
+                  height: 1.35,
+                ),
+              ),
+            ],
+            if (inclusions != null && exclusions != null)
+              const SizedBox(height: 8),
+            if (exclusions != null) ...[
+              Text(
+                'Exclusions',
+                style: GoogleFonts.roboto(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.hwSlate,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                exclusions!,
+                style: GoogleFonts.roboto(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.hwSlate900,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _loadPmsForCurrentEquipment() async {
@@ -306,6 +780,9 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                           final nextDate =
                               pm['next_service_date']?.toString() ?? '--';
                           final freq = pm['frequency_type']?.toString() ?? '';
+                          final raised = '${pm['status'] ?? ''}'.toLowerCase() ==
+                                  'raised' ||
+                              pm['selectable'] == false;
                           return CheckboxListTile(
                             dense: true,
                             value: selected,
@@ -313,7 +790,7 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                                 ListTileControlAffinity.leading,
                             activeColor: AppColors.primary,
                             contentPadding: EdgeInsets.zero,
-                            onChanged: pmId < 0
+                            onChanged: (pmId < 0 || raised)
                                 ? null
                                 : (v) {
                                     setState(() {
@@ -324,7 +801,7 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                                     });
                                   },
                             title: Text(
-                              '${pm['equipment_name'] ?? pm['equipment'] ?? 'PMS'} — $nextDate',
+                              '${pm['equipment_name'] ?? pm['equipment'] ?? 'PMS'} — $nextDate${raised ? ' · Raised' : ''}',
                               style: GoogleFonts.roboto(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -373,31 +850,34 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                       final closed = status == 9 || status == 10;
                       final code = h['service_no_prefix']?.toString() ?? '--';
                       final date = h['service_date']?.toString() ?? '--';
-                      return ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 0),
-                        leading: Icon(
-                          closed
-                              ? Icons.check_circle
-                              : Icons.history_toggle_off,
-                          color: closed
-                              ? AppColors.primary
-                              : Colors.grey.shade600,
-                          size: 20,
-                        ),
-                        title: Text(
-                          '$code — $date',
-                          style: GoogleFonts.roboto(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                      return Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 0),
+                          leading: Icon(
+                            closed
+                                ? Icons.check_circle
+                                : Icons.history_toggle_off,
+                            color: closed
+                                ? AppColors.primary
+                                : Colors.grey.shade600,
+                            size: 20,
                           ),
-                        ),
-                        subtitle: Text(
-                          closed ? 'Completed' : 'In progress',
-                          style: GoogleFonts.roboto(
-                            fontSize: 11,
-                            color: Colors.grey.shade700,
+                          title: Text(
+                            '$code — $date',
+                            style: GoogleFonts.roboto(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            closed ? 'Completed' : 'In progress',
+                            style: GoogleFonts.roboto(
+                              fontSize: 11,
+                              color: Colors.grey.shade700,
+                            ),
                           ),
                         ),
                       );
@@ -417,905 +897,65 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;
     final keyboard = MediaQuery.of(context).viewInsets.bottom;
-    final maxSheet = height * 0.9;
-    return SafeArea(
-      top: false,
-      child: Container(
-        width: width,
-        constraints: BoxConstraints(
-          maxHeight: (maxSheet - keyboard).clamp(height * 0.4, maxSheet),
-        ),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(22),
-            topRight: Radius.circular(22),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 10),
-              Center(
-                child: Container(
-                  height: 3,
-                  width: 80,
-                  decoration: BoxDecoration(
-                    color: Colors.grey,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
+    final maxSheet = height * 0.92;
 
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 11.0),
-                child: Center(
-                  child: Text(
-                    "Service Request",
-                    style: GoogleFonts.roboto(
-                      fontSize: 17,
-                      color: Colors.black,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              if (equipmentId != null && Warrenty == 1)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Under Warranty ',
-                      style: CommonStyles.requestTextStyle(
-                          color: AppColors.primary),
-                    ),
-                    Text(
-                      'Warranty End date  - $warrentytill',
-                      style:
-                      CommonStyles.requestTextStyle(color: AppColors.black),
-                    ),
-                  ],
-                ),
-              if (equipmentId != null && Warrenty == 0 && contracStatus == 1)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '$contract',
-                          style: CommonStyles.requestTextStyle(
-                              color: AppColors.primary),
-                        ),
-                        Text(
-                          'contract End Date  - $contracttill',
-                          style: CommonStyles.requestTextStyle(
-                              color: AppColors.black),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      "Service Exclusions:",
-                      style: GoogleFonts.roboto(
-                        fontWeight: FontWeight.w500,
-                        fontSize: 14,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      "1. Spare parts cost is not included.\n2. Damage due to misuse is not covered.",
-                      style: GoogleFonts.roboto(
-                        fontWeight: FontWeight.w400,
-                        fontSize: 14,
-                        color: Colors.grey,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                  ],
-                ),
-              SizedBox(
-                height: 9,
-              ),
-              CommonWidget(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    icon: Icon(Icons.keyboard_arrow_down_outlined),
-                    value: equipmentId,
-                    hint: Text('Equipment'),
-                    onChanged: (String? newValue) {
-                      setState(() {
-                        equipmentId = newValue;
-                        var selectedEntry =
-                        equipmentController.filteredList.firstWhere(
-                              (entry) => entry['id'].toString() == newValue,
-                          orElse: () => null, // Handle if not found
-                        );
-
-                        if (selectedEntry != null) {
-                          contracStatus = selectedEntry['contract_status'];
-                          contract = selectedEntry['type_of_contract'];
-                          warrentytill = selectedEntry['expiry_of_warranty'];
-                          contracttill = selectedEntry['contract_end_date'];
-                          Warrenty = selectedEntry['warranty_status'];
-                          customerId = selectedEntry['customerId'];
-                          bpCode = selectedEntry['bp_code'];
-                        }
-                        print(equipmentId);
-                      });
-                      if (requestType == '2') {
-                        _loadPmsForCurrentEquipment();
-                      }
-                    },
-                    items: equipmentController.filteredList.map((entry) {
-                      return DropdownMenuItem<String>(
-                        value: entry['id'].toString(),
-                        child: Text(
-                          "${entry['equipment'].toString()} - ${entry['serial_no'].toString()}",
-                          style: GoogleFonts.roboto(color: Colors.black
-                            //equipmentId == null ? AppColors.text :
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-
-              // if(equipmentId !=null && Warrenty == 0)
-              //   Padding(
-              //     padding: EdgeInsets.symmetric(vertical:  height*0.02),
-              //     child: Row(
-              //       mainAxisAlignment:
-              //       MainAxisAlignment
-              //           .spaceBetween,
-              //       children: [
-              //         Text(
-              //           contract ?? '',style: CommonStyles.requestTextStyle(),),
-              //         (contracStatus == 1)?
-              //         SizedBox(
-              //           height: 10,
-              //           child: Switch(
-              //             value:  true,
-              //             onChanged: (bool value) {
-              //               // Handle toggle action here
-              //             },
-              //             activeColor: AppColors.primary, // Color of the toggle when ON
-              //             inactiveThumbColor: Colors.red.shade100, // Color of the toggle when OFF
-              //             activeTrackColor: Color(0xFFEFF1F3), // Track color when ON
-              //             inactiveTrackColor:  Color(0xFFEFF1F3),  // Track color when OFF
-              //           ),
-              //         ):Text(
-              //           'NA',style: CommonStyles.requestTextStyle(),),
-              //
-              //
-              //       ],
-              //     ),
-              //   ),
-
-              SizedBox(height: height * 0.009),
-
-              // Row(
-              //   mainAxisAlignment:
-              //   MainAxisAlignment
-              //       .spaceBetween,
-              //   children: [
-              //     Text(
-              //         'Warranty From',style: CommonStyles.requestTextStyle(),),
-              //     Text(('' ??
-              //         '- -')
-              //         .toString() ??
-              //         '- -'),
-              //   ],
-              // ),
-              // SizedBox(height: height*0.009),
-
-              // Row(
-              //   mainAxisAlignment:
-              //   MainAxisAlignment
-              //       .spaceBetween,
-              //   children: [
-              //     Text(
-              //       'Warranty Till',style: CommonStyles.requestTextStyle(),),
-              //     Text((widget.data['expiry_of_warranty']??
-              //         '- -')),
-              //
-              //   ],
-              // ),
-              // SizedBox(height: height*0.009),
-              //
-              // Row(
-              //   mainAxisAlignment:
-              //   MainAxisAlignment
-              //       .spaceBetween,
-              //   children: [
-              //     Text(
-              //       'AMC Till',style: CommonStyles.requestTextStyle(),),
-              //     Text((widget.data['contract_end_date']??
-              //         '- -')),
-              //
-              //   ],
-              // ),
-              // SizedBox(height: height*0.015),
-
-              // Padding(
-              // padding: const EdgeInsets.symmetric(vertical: 4.0),
-              // child:
-              // Wrap(
-              // spacing: 20,
-              // runSpacing: 10,
-              // children: [
-              //
-              // buildRadioOption('1', 'Book a Service'),
-              // buildRadioOption('2', 'PMS'),
-              // buildRadioOption('3', 'Enquiry'),
-              // ],
-              // ),
-              // ),
-              if (requestType != '3')
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Select Service Type',
-                      style: GoogleFonts.roboto(
-                          fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: Wrap(
-                          spacing: 20, // Space between radio groups
-                          runSpacing: 10,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    Radio<String>(
-                                      value: '1',
-                                      groupValue: requestType,
-                                      activeColor: Colors.red,
-                                      onChanged: (String? val) {
-                                        setState(() {
-                                          requestType = val!;
-                                          print(requestType);
-                                          clear();
-                                          enquiryClear();
-                                          tellusissue = '1';
-                                        });
-                                      },
-                                    ),
-                                    Text('Breakdown',
-                                        style: GoogleFonts.roboto(
-                                            fontSize: height * 0.017)),
-                                  ],
-                                ),
-                                Row(
-                                  children: [
-                                    Radio<String>(
-                                      value: '2',
-                                      groupValue: requestType,
-                                      activeColor: Colors.red,
-                                      onChanged: (String? val) {
-                                        setState(() {
-                                          requestType = val!;
-                                          print(requestType);
-                                          clear();
-                                          enquiryClear();
-                                        });
-                                        _loadPmsForCurrentEquipment();
-                                      },
-                                    ),
-                                    Text('Preventive Maintenance',
-                                        style: GoogleFonts.roboto(
-                                            fontSize: height * 0.017)),
-                                  ],
-                                ),
-
-                              ],
-                            ),
-                          ]),
-                    ),
-                  ],
-                ),
-
-              // ── PMS checklist (upcoming + previous) ──
-              if (requestType == '2')
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8.0),
-                  child: _pmsChecklistSection(height),
-                ),
-// Helper widget
-//               Radio<String>(
-//                 value: value,
-//
-//                 groupValue: requestType,
-//                 activeColor: Colors.red,
-//                 onChanged: (String? val) {
-//                   setState(() {
-//                     requestType = val!;
-//                     print(requestType);
-//                     clear();
-//                   });
-//                 },
-//               ),
-
-              //  SizedBox(height: height * 0.015),
-
-              if (requestType == '1')
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(height: height * 0.01),
-                    Text(
-                      'Fault Category',
-                      style: GoogleFonts.roboto(
-                          fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: CommonWidget(
-                        child: MultiDropdown<String>(
-                          items: faultCategories
-                              .map((e) =>
-                                  DropdownItem<String>(label: e, value: e))
-                              .toList(),
-                          controller: _faultCategoryController,
-                          searchEnabled: false,
-                          fieldDecoration: const FieldDecoration(
-                            hintText: 'Select Fault Category',
-                            showClearIcon: false,
-                            border: InputBorder.none,
-                          ),
-                          dropdownDecoration: const DropdownDecoration(
-                            marginTop: 4,
-                            maxHeight: 280,
-                          ),
-                          chipDecoration: ChipDecoration(
-                            backgroundColor: AppColors.primary.withOpacity(0.1),
-                            labelStyle:
-                                GoogleFonts.roboto(color: AppColors.primary),
-                            deleteIcon: const Icon(Icons.close, size: 16),
-                          ),
-                          dropdownItemDecoration: DropdownItemDecoration(
-                            selectedIcon: Icon(Icons.check_box,
-                                color: AppColors.primary),
-                            disabledIcon: const Icon(
-                                Icons.check_box_outline_blank,
-                                color: Colors.grey),
-                          ),
-                          onSelectionChange: (selected) {
-                            setState(() {
-                              faultCategory = selected;
-                              if (!faultCategory.contains('Others')) {
-                                _otherFaultController.clear();
-                              }
-                            });
-                          },
-                        ),
-                      ),
-                    ),
-                    if (faultCategory.contains('Others'))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4.0),
-                        child: CommonWidget(
-                          child: TextField(
-                            controller: _otherFaultController,
-                            style: TextStyle(
-                              fontSize: height * 0.02,
-                              color: Colors.black,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              hintText: 'Specify the fault',
-                              hintStyle: TextStyle(
-                                color: AppColors.container,
-                                fontSize: Get.height * 0.018,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-
-              if (requestType == '1')
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(height: height * 0.015),
-                    Text(
-                      'Select Priority Level',
-                      style: GoogleFonts.roboto(
-                          fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: Row(
-                        children: [
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '1',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('Low', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                          SizedBox(width: 16),
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '2',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('Medium', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                          SizedBox(width: 16),
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '3',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('High', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              if (requestType == '3')
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Enquiry For',
-                      style: GoogleFonts.roboto(
-                          fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                    Wrap(
-                      spacing: 20,
-                      runSpacing: 0,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Radio<String>(
-                              value: '1',
-                              groupValue: enquirydetail,
-                              activeColor: Colors.red,
-                              onChanged: (String? value) {
-                                setState(() {
-                                  enquirydetail = value!;
-                                  enquiryClear();
-                                });
-                              },
-                            ),
-                            Text('Equipment', style: GoogleFonts.roboto()),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Radio<String>(
-                              value: '2',
-                              groupValue: enquirydetail,
-                              activeColor: Colors.red,
-                              onChanged: (String? value) {
-                                setState(() {
-                                  enquirydetail = value!;
-                                  enquiryClear();
-                                });
-                              },
-                            ),
-                            Text('Consumables', style: GoogleFonts.roboto()),
-                          ],
-                        ),
-                      ],
-                    )
-                  ],
-                ),
-
-              if (requestType == '3' && enquirydetail == '1')
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: CommonWidget(
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            isExpanded: true,
-                            icon: const Icon(
-                                Icons.keyboard_arrow_down_outlined),
-                            value: enquiryEquipment,
-                            hint: const Text('Select Equipment'),
-                            onChanged: (String? newValue) {
-                              setState(() {
-                                enquiryEquipment = newValue;
-                                if (enquiryEquipment != 'Others') {
-                                  _enquiryEquipOtherController.clear();
-                                }
-                              });
-                            },
-                            items: enquiryEquipmentOptions.map((entry) {
-                              return DropdownMenuItem<String>(
-                                value: entry,
-                                child: Text(
-                                  entry,
-                                  style: GoogleFonts.roboto(
-                                      color: Colors.black),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (enquiryEquipment == 'Others')
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4.0),
-                        child: CommonWidget(
-                          child: TextField(
-                            controller: _enquiryEquipOtherController,
-                            style: TextStyle(
-                              fontSize: height * 0.02,
-                              color: Colors.black,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              hintText: 'Specify the equipment',
-                              hintStyle: TextStyle(
-                                color: AppColors.container,
-                                fontSize: Get.height * 0.018,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.0),
-                      child: CommonWidget(
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            isExpanded: true,
-                            icon: const Icon(
-                                Icons.keyboard_arrow_down_outlined),
-                            value: enquiryRequest,
-                            hint: const Text('Request Type'),
-                            onChanged: (String? newValue) {
-                              setState(() {
-                                enquiryRequest = newValue;
-                                if (enquiryRequest != 'Others') {
-                                  _enquiryRequestOtherController.clear();
-                                }
-                              });
-                            },
-                            items: enquiryRequestOptions.map((entry) {
-                              return DropdownMenuItem<String>(
-                                value: entry,
-                                child: Text(
-                                  entry,
-                                  style: GoogleFonts.roboto(
-                                      color: Colors.black),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (enquiryRequest == 'Others')
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4.0),
-                        child: CommonWidget(
-                          child: TextField(
-                            controller: _enquiryRequestOtherController,
-                            style: TextStyle(
-                              fontSize: height * 0.02,
-                              color: Colors.black,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              hintText: 'Specify the request',
-                              hintStyle: TextStyle(
-                                color: AppColors.container,
-                                fontSize: Get.height * 0.018,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-
-              // if (requestType == '3' && enquirydetail == '2')
-              //   Padding(
-              //     padding: const EdgeInsets.symmetric(vertical: 8.0),
-              //     child: Container(
-              //       width: width,
-              //       // height: height * 0.075,
-              //       padding: EdgeInsets.symmetric(horizontal: 10),
-              //       decoration: BoxDecoration(
-              //         border: Border.all(color: Colors.grey),
-              //         borderRadius: BorderRadius.circular(25),
-              //       ),
-              //       child: TextField(
-              //         maxLines: null,
-              //         controller: _ConsumableController,
-              //         style: TextStyle(
-              //           fontSize: height * 0.02,
-              //           color: Colors.black,
-              //         ),
-              //         decoration: InputDecoration(
-              //           border: InputBorder.none,
-              //           hintText: 'Specify the Consumable ',
-              //           hintStyle: TextStyle(
-              //             color: AppColors.container,
-              //             fontSize: Get.height * 0.018,
-              //             fontWeight: FontWeight.w500,
-              //           ),
-              //           //  padding: EdgeInsets.all(12),
-              //         ),
-              //       ),
-              //     ),
-              //   ),
-
-              if (requestType != "3" && requestType != "4")
-                CommonWidget(
-                  child: TextFormField(
-                    controller: _serviceDateController,
-                    style: TextStyle(
-                      fontSize: height * 0.02,
-                      color: Colors.black,
-                    ),
-                    decoration: InputDecoration(
-                        border: InputBorder.none,
-                        hintText: 'Service Date',
-                        hintStyle: TextStyle(
-                          color: Colors.grey.withOpacity(0.8),
-                          fontSize: Get.height * 0.018,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        suffixIcon: Icon(Icons.calendar_month_outlined)
-                      //  padding: EdgeInsets.all(12),
-                    ),
-                    readOnly: true,
-                    onTap: () async {
-                      // Pick the date when the user taps the field
-                      if (requestType != '1') {
-                        DateTime? pickedDate = await showDatePicker(
-                            context: context,
-                            initialDate: DateTime.now(),
-                            // .add(Duration(
-                            //     days:
-                            //         8
-                            //          )
-                            // ), // Default 8 days forward
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(Duration(days: 14)));
-
-                        if (pickedDate != null) {
-                          // If the user picks a date, format and update the controller text and validTillDate
-                          String formattedDate =
-                              "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}";
-                          setState(() {
-                            _serviceDateController.text =
-                                formattedDate; // Update the date in the field
-                          });
-                        }
-                      }
-                    },
-                  ),
-                ),
-
-              SizedBox(height: height * 0.015),
-
-              Text(
-                requestType == "3"
-                    ? "Enquiry"
-                    : 'Remarks',
-                style: GoogleFonts.roboto(
-                    fontSize: 16, fontWeight: FontWeight.w500),
-              ),
-              SizedBox(height: height * 0.01),
-
-              Container(
-                width: width,
-                height: height * 0.095,
-                //requestType == "3" ? height * 0.2 :
-                padding: EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey),
-                  borderRadius: BorderRadius.circular(25),
-                ),
-                child: TextField(
-                  controller: _remarksController,
-                  style: TextStyle(
-                    fontSize: height * 0.02,
-                    color: Colors.black,
-                  ),
-                  decoration: InputDecoration(
-                    border: InputBorder.none,
-                    hintText: requestType == "3"
-                        ? 'Write Enquiry'
-                        : requestType == "1"
-                        ? 'Describe the fault'
-                        : 'remarks',
-                    hintStyle: TextStyle(
-                      color: AppColors.container,
-                      fontSize: Get.height * 0.018,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    //  padding: EdgeInsets.all(12),
-                  ),
-                  maxLines: 10,
-                ),
-              ),
-              Obx(() => (error.value)
-                  ? Text(
-                errorText.value,
-                style: CommonStyles.requestTextStyle(
-                    color: AppColors.primary),
-              )
-                  : SizedBox.shrink()),
-              if (requestType == '1')
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12.0),
-                  child: PopupMenuButton<String>(
-                    enabled: !isLoading,
-                    position: PopupMenuPosition.under,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    onSelected: (value) async {
-                      setState(() => isLoading = true);
-                      final source = value == 'gallery'
-                          ? ImageSource.gallery
-                          : ImageSource.camera;
-                      final image =
-                          await _picker.pickImage(source: source);
-                      if (image != null) {
-                        final original = File(image.path);
-                        final compressed = await _compressImage(original);
-                        setState(() => selectedImage = compressed);
-                      }
-                      setState(() => isLoading = false);
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'gallery',
-                        child: Row(
-                          children: [
-                            Icon(Icons.photo_library_outlined),
-                            SizedBox(width: 10),
-                            Text('Choose from Gallery'),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'camera',
-                        child: Row(
-                          children: [
-                            Icon(Icons.camera_alt_outlined),
-                            SizedBox(width: 10),
-                            Text('Take a Photo'),
-                          ],
-                        ),
-                      ),
-                    ],
-                    child: selectedImage == null
-                        ? DottedUploadCard(
-                            isLoading: isLoading,
-                            height: height,
-                          )
-                        : SelectedImagePreview(
-                            file: selectedImage!,
-                            onRemove: () =>
-                                setState(() => selectedImage = null),
-                          ),
-                  ),
-                ),
-
-              // SizedBox(height: height * 0.01),
-              //  (isNotToday != true) ?
-              Container(
-                height: 90,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                ),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 0.0),
-                    child: ButtonBS(
-                      title: 'Submit',
-                      textColor: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      width: width * 0.8,
-                      height: height * 0.055,
-                      // width: width * 0.39,
-                      // height: height * 0.04,
-                      padding: 5.0,
-                      backgroundColor: AppColors.primary,
-                      borderRadius: 25,
-                      // suffixIcon: Icons.arrow_forward_ios,
-                      // suffixIconColor: Colors.white,
-                      // suffixIconSize: 18,
-                      // prefixIconSize: 0,
-                      // separateSuffixIcon: 5,
-                      onPressed: () async {
-                        // Image is only required for Breakdown (requestType=='1');
-                        // PMS and Enquiry don't show the upload widget.
+    Future<void> submitRequest() async {
+                        // Fault image is mandatory for Breakdown.
                         final imageRequired = requestType == '1';
+                        final isEnquiryDraft = requestType == '3';
                         if (requestType.isEmpty ||
-                            equipmentId == null ||
-                            _remarksController.text.isEmpty ||
-                            (imageRequired && selectedImage == null)) {
+                            (!isEnquiryDraft && equipmentId == null) ||
+                            _remarksController.text.isEmpty) {
                           error.value = true;
                           errorText.value =
-                          "Need all the fields to place a service request";
-                        } else if (requestType == '2' &&
+                              "Need all the fields to place a service request";
+                          return;
+                        }
+                        if (imageRequired && selectedImage == null) {
+                          error.value = true;
+                          errorText.value =
+                              "Please upload a fault image (required)";
+                          return;
+                        }
+                        if (requestType == '2' &&
                             _selectedPmsScheduleId == null) {
                           error.value = true;
                           errorText.value =
                               "Please select a PMS schedule to book";
-                        } else if (requestType == '1' &&
+                          return;
+                        }
+                        if (requestType == '1' &&
                             faultCategory.isEmpty) {
                           error.value = true;
                           errorText.value = "Please select a Fault Category";
-                        } else if (requestType == '1' &&
+                          return;
+                        }
+                        if (requestType == '1' &&
                             faultCategory.contains('Others') &&
                             _otherFaultController.text.trim().isEmpty) {
                           error.value = true;
                           errorText.value =
                               "Please specify the fault for Others";
-                        } else if (requestType == '3' &&
+                          return;
+                        }
+                        if (requestType == '3' &&
                             (enquirydetail == null ||
                                 enquirydetail!.isEmpty)) {
                           error.value = true;
                           errorText.value =
-                          "Please choose Equipment or Consumables";
-                        } else if (requestType == '3' &&
+                              "Please choose Equipment or Consumables";
+                          return;
+                        }
+                        if (requestType == '3' &&
                             enquirydetail == '1' &&
                             (enquiryEquipment == null ||
                                 enquiryRequest == null)) {
                           error.value = true;
                           errorText.value =
-                          "Please select equipment and request type";
-                        } else if (requestType == '3' &&
+                              "Please select equipment and request type";
+                          return;
+                        }
+                        if (requestType == '3' &&
                             enquirydetail == '1' &&
                             enquiryEquipment == 'Others' &&
                             _enquiryEquipOtherController.text
@@ -1323,7 +963,9 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                                 .isEmpty) {
                           error.value = true;
                           errorText.value = "Please specify the equipment";
-                        } else if (requestType == '3' &&
+                          return;
+                        }
+                        if (requestType == '3' &&
                             enquirydetail == '1' &&
                             enquiryRequest == 'Others' &&
                             _enquiryRequestOtherController.text
@@ -1331,69 +973,116 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                                 .isEmpty) {
                           error.value = true;
                           errorText.value = "Please specify the request";
-                        } else if (requestType != '3' &&
-                            requestType != '4' &&
-                            _serviceDateController.text.isEmpty) {
-                          error.value = true; // ✅ Use '=' instead of '=='
-                          errorText.value = "Required Service Date";
-                        } else {
+                          return;
+                        }
+
                           final isBreakdown = requestType == '1';
                           final isEnquiry = requestType == '3';
                           final isPms = requestType == '2';
+
+                          // Same persisted fields as QR / classic raise only.
+                          String bookField = '';
+                          if (isBreakdown) {
+                            final parts = <String>[];
+                            if (faultCategory.isNotEmpty) {
+                              parts.add(faultCategory.join(','));
+                            }
+                            final otherFault =
+                                _otherFaultController.text.trim();
+                            if (otherFault.isNotEmpty) parts.add(otherFault);
+                            final otherIssue =
+                                _otherIssueController.text.trim();
+                            if (otherIssue.isNotEmpty) parts.add(otherIssue);
+                            bookField = parts.join(' | ');
+                          }
+
+                          String enquiryField = '';
+                          if (isEnquiry) {
+                            final parts = <String>[
+                              if ((enquiryEquipment ?? '').isNotEmpty)
+                                enquiryEquipment!,
+                              if (_enquiryEquipOtherController.text
+                                  .trim()
+                                  .isNotEmpty)
+                                _enquiryEquipOtherController.text.trim(),
+                              if ((enquiryRequest ?? '').isNotEmpty)
+                                enquiryRequest!,
+                              if (_enquiryRequestOtherController.text
+                                  .trim()
+                                  .isNotEmpty)
+                                _enquiryRequestOtherController.text.trim(),
+                            ];
+                            enquiryField = parts.join(' / ');
+                          }
+
+                          if (isEnquiry) {
+                            final enquiryBody = {
+                              'customerId': customerId,
+                              'enquiry_type': enquirydetail,
+                              'enquiry_equipment': enquiryEquipment ?? '',
+                              'enquiry_equipment_other':
+                                  _enquiryEquipOtherController.text.trim(),
+                              'enquiry_request': enquiryRequest ?? '',
+                              'enquiry_request_other':
+                                  _enquiryRequestOtherController.text.trim(),
+                              'remarks': _remarksController.text.trim(),
+                            };
+                            try {
+                              equipmentController.isLoading3.value = true;
+                              LoadingOverlay.show(
+                                  "Please don't click back while updating");
+                              final response = await equipmentController
+                                  .storeEnquiry(context, enquiryBody);
+                              LoadingOverlay.hide();
+                              if (response['success'] == true) {
+                                Get.back();
+                                CommonStyles.showSnackbar(
+                                    status: true, message: response['message']);
+                              } else {
+                                error.value = true;
+                                errorText.value =
+                                    '${response['message'] ?? 'Could not raise enquiry'}';
+                              }
+                            } catch (e) {
+                              LoadingOverlay.hide();
+                              error.value = true;
+                              errorText.value = 'Could not raise enquiry';
+                            }
+                            return;
+                          }
+
                           final body = {
                             "customerId": customerId,
                             "equipmentId": equipmentId,
                             "service_type": requestType,
                             if (isPms && _selectedPmsScheduleId != null)
                               "pms_schedule_id": _selectedPmsScheduleId,
-                            "priority": selectedValue == '1'
-                                ? 'Low'
-                                : selectedValue == '2'
-                                    ? 'Medium'
-                                    : selectedValue == '3'
-                                        ? 'High'
-                                        : null,
-                            "service_date": isEnquiry
-                                ? ''
-                                : _serviceDateController.text,
+                            "service_date": DateTime.now().toIso8601String(),
                             "remarks": _remarksController.text,
-
-                            // Breakdown-only
                             "book_type": isBreakdown ? tellusissue : '',
-                            "book_field": isBreakdown
-                                ? _otherIssueController.text
-                                : '',
-                            "fault_category": isBreakdown
-                                ? faultCategory.join(',')
-                                : '',
-                            "fault_category_others": isBreakdown
-                                ? _otherFaultController.text.trim()
-                                : '',
-
-                            // Enquiry-only
-                            "enquiry_type": isEnquiry ? enquirydetail : '',
-                            "enquiry_equipment":
-                                isEnquiry ? (enquiryEquipment ?? '') : '',
-                            "enquiry_equipment_other": isEnquiry
-                                ? _enquiryEquipOtherController.text
-                                : '',
-                            "enquiry_request":
-                                isEnquiry ? (enquiryRequest ?? '') : '',
-                            "enquiry_request_other": isEnquiry
-                                ? _enquiryRequestOtherController.text
-                                : '',
+                            "book_field": bookField,
+                            "enquiry_type": '',
+                            "enquiry_field": enquiryField,
                           };
 
                           print(body);
 
                           try {
+                            // Never call store with a null File for breakdown.
+                            if (imageRequired && selectedImage == null) {
+                              error.value = true;
+                              errorText.value =
+                                  "Please upload a fault image (required)";
+                              return;
+                            }
                             equipmentController.isLoading3.value == true;
                             LoadingOverlay.show(
                                 "Please don't click back while updating");
                             final response =
                             await equipmentController.storeServiceRequest(
                                 context,
-                                body,selectedImage
+                                body,
+                                selectedImage,
                             );
                             if (response.isNotEmpty) {
                               if (response['success'] == true) {
@@ -1429,22 +1118,504 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
                             Get.back();
 
                             CommonStyles.showSnackbar(
-                                status: false, message: "Something went wrong");
+                                status: false,
+                                message: e.toString().contains('subtype')
+                                    ? "Please upload a fault image (required)"
+                                    : "Something went wrong");
 
                             equipmentController.isLoading3.value == false;
                             LoadingOverlay.hide();
                           }
-                        }
-                      },
-                    ),
-                  ),
-                ),
-              )
-              //   :Text('Kindly Book your Service At Service Screen')
-            ],
+
+    }
+
+    return HwSafeBottom(
+      child: Container(
+        width: width,
+        constraints: BoxConstraints(
+          maxHeight: (maxSheet - keyboard).clamp(height * 0.45, maxSheet),
+        ),
+        decoration: const BoxDecoration(
+          color: Color(0xFFF3F5F6),
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(18),
+            topRight: Radius.circular(18),
           ),
         ),
-      ),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                ),
+                border: Border(
+                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.close, size: 20, color: Color(0xFF64748B)),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.enquiry == true ? 'New Enquiry' : 'Service Request',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.roboto(
+                        fontSize: 15,
+                        color: AppColors.hwSlate900,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  widget.enquiry == true
+                      ? IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'My enquiries',
+                          onPressed: () => Get.to(() => const CustomerEnquiryScreen()),
+                          icon: const Icon(Icons.forum_outlined, size: 20, color: Color(0xFF64748B)),
+                        )
+                      : const SizedBox(width: 40),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.hwSlate200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (requestType != '3') ...[
+                          _sectionLabel('Equipment'),
+                          _fieldBox(
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                isExpanded: true,
+                                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                                value: () {
+                                  final options = _equipmentOptions;
+                                  final ids = options.map(_equipmentPkOf).whereType<String>().toList();
+                                  if (equipmentId != null && ids.contains(equipmentId)) {
+                                    return equipmentId;
+                                  }
+                                  return null;
+                                }(),
+                                hint: Text(
+                                  'Select equipment',
+                                  style: GoogleFonts.roboto(
+                                    color: AppColors.hwSlate400,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                onChanged: (String? newValue) {
+                                  setState(() {
+                                    dynamic selectedEntry;
+                                    for (final entry in _equipmentOptions) {
+                                      if (_equipmentPkOf(entry) == newValue) {
+                                        selectedEntry = entry;
+                                        break;
+                                      }
+                                    }
+                                    if (selectedEntry != null) {
+                                      _applyEquipmentEntry(selectedEntry);
+                                    } else {
+                                      equipmentId = newValue;
+                                    }
+                                  });
+                                  _loadBreakdowns();
+                                  if (requestType == '2') {
+                                    _loadPmsForCurrentEquipment();
+                                  }
+                                },
+                                items: _equipmentOptions.map((entry) {
+                                  return DropdownMenuItem<String>(
+                                    value: _equipmentPkOf(entry),
+                                    child: Text(
+                                      _equipmentLabel(entry),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.roboto(
+                                        color: AppColors.hwSlate900,
+                                        fontWeight: FontWeight.w400,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ),
+                          _contractStatusStrip(),
+                          const SizedBox(height: 12),
+                          ],
+                          if (requestType != '3') ...[
+                            _sectionLabel('Service type'),
+                            Row(
+                              children: [
+                                _serviceTypeChip(value: '1', label: 'Breakdown'),
+                                const SizedBox(width: 8),
+                                _serviceTypeChip(value: '2', label: 'PMS'),
+                                const SizedBox(width: 8),
+                                _serviceTypeChip(value: '4', label: 'Installation'),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (requestType == '2')
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8.0),
+                              child: _pmsChecklistSection(height),
+                            ),
+                          if (requestType == '1') ...[
+                            _sectionLabel('Fault category'),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8.0),
+                              child: _fieldBox(
+                                child: MultiDropdown<String>(
+                                  key: ValueKey('${equipmentId ?? ''}|${faultCategories.join('|')}'),
+                                  items: faultCategories
+                                      .map((e) => DropdownItem<String>(label: e, value: e))
+                                      .toList(),
+                                  controller: _faultCategoryController,
+                                  searchEnabled: false,
+                                  fieldDecoration: const FieldDecoration(
+                                    hintText: 'Select Fault Category',
+                                    showClearIcon: false,
+                                    border: InputBorder.none,
+                                  ),
+                                  dropdownDecoration: const DropdownDecoration(
+                                    marginTop: 4,
+                                    maxHeight: 280,
+                                  ),
+                                  chipDecoration: ChipDecoration(
+                                    backgroundColor: AppColors.primary.withOpacity(0.1),
+                                    labelStyle: GoogleFonts.roboto(
+                                        color: AppColors.primary, fontSize: 12),
+                                    deleteIcon: const Icon(Icons.close, size: 14),
+                                  ),
+                                  dropdownItemDecoration: DropdownItemDecoration(
+                                    selectedIcon: Icon(Icons.check_box,
+                                        color: AppColors.primary, size: 18),
+                                    disabledIcon: const Icon(
+                                        Icons.check_box_outline_blank,
+                                        color: Colors.grey,
+                                        size: 18),
+                                  ),
+                                  itemBuilder: faultMenuItem,
+                                  onSelectionChange: (selected) {
+                                    setState(() {
+                                      faultCategory = selected;
+                                      if (!faultCategory.contains('Others')) {
+                                        _otherFaultController.clear();
+                                      }
+                                    });
+                                  },
+                                ),
+                              ),
+                            ),
+                            if (faultCategory.contains('Others'))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8.0),
+                                child: _fieldBox(
+                                  child: TextField(
+                                    controller: _otherFaultController,
+                                    style: const TextStyle(fontSize: 13, color: Colors.black),
+                                    decoration: InputDecoration(
+                                      border: InputBorder.none,
+                                      isDense: true,
+                                      hintText: 'Specify the fault',
+                                      hintStyle: TextStyle(
+                                        color: AppColors.hwSlate400,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                          if (requestType == '3') ...[
+                            _sectionLabel('Enquiry for'),
+                            Wrap(
+                              spacing: 12,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Radio<String>(
+                                      value: '1',
+                                      groupValue: enquirydetail,
+                                      activeColor: AppColors.primary,
+                                      visualDensity: VisualDensity.compact,
+                                      onChanged: (String? value) {
+                                        setState(() {
+                                          enquirydetail = value!;
+                                          enquiryClear();
+                                        });
+                                      },
+                                    ),
+                                    Text('Equipment', style: GoogleFonts.roboto(fontSize: 13)),
+                                  ],
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Radio<String>(
+                                      value: '2',
+                                      groupValue: enquirydetail,
+                                      activeColor: AppColors.primary,
+                                      visualDensity: VisualDensity.compact,
+                                      onChanged: (String? value) {
+                                        setState(() {
+                                          enquirydetail = value!;
+                                          enquiryClear();
+                                        });
+                                      },
+                                    ),
+                                    Text('Consumables', style: GoogleFonts.roboto(fontSize: 13)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (requestType == '3' && enquirydetail == '1') ...[
+                            const SizedBox(height: 6),
+                            _fieldBox(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  isExpanded: true,
+                                  icon: const Icon(Icons.keyboard_arrow_down_outlined, size: 20),
+                                  value: enquiryEquipment,
+                                  hint: Text('Select Equipment',
+                                      style: GoogleFonts.roboto(
+                                          fontSize: 13, color: AppColors.hwSlate400)),
+                                  onChanged: (String? newValue) {
+                                    setState(() {
+                                      enquiryEquipment = newValue;
+                                      if (enquiryEquipment != 'Others') {
+                                        _enquiryEquipOtherController.clear();
+                                      }
+                                    });
+                                  },
+                                  items: enquiryEquipmentOptions.map((entry) {
+                                    return DropdownMenuItem<String>(
+                                      value: entry,
+                                      child: Text(entry,
+                                          style: GoogleFonts.roboto(
+                                              color: Colors.black, fontSize: 13)),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ),
+                            if (enquiryEquipment == 'Others') ...[
+                              const SizedBox(height: 8),
+                              _fieldBox(
+                                child: TextField(
+                                  controller: _enquiryEquipOtherController,
+                                  style: const TextStyle(fontSize: 13, color: Colors.black),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    hintText: 'Specify the equipment',
+                                    hintStyle: TextStyle(
+                                      color: AppColors.hwSlate400,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            _fieldBox(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  isExpanded: true,
+                                  icon: const Icon(Icons.keyboard_arrow_down_outlined, size: 20),
+                                  value: enquiryRequest,
+                                  hint: Text('Request Type',
+                                      style: GoogleFonts.roboto(
+                                          fontSize: 13, color: AppColors.hwSlate400)),
+                                  onChanged: (String? newValue) {
+                                    setState(() {
+                                      enquiryRequest = newValue;
+                                      if (enquiryRequest != 'Others') {
+                                        _enquiryRequestOtherController.clear();
+                                      }
+                                    });
+                                  },
+                                  items: enquiryRequestOptions.map((entry) {
+                                    return DropdownMenuItem<String>(
+                                      value: entry,
+                                      child: Text(entry,
+                                          style: GoogleFonts.roboto(
+                                              color: Colors.black, fontSize: 13)),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ),
+                            if (enquiryRequest == 'Others') ...[
+                              const SizedBox(height: 8),
+                              _fieldBox(
+                                child: TextField(
+                                  controller: _enquiryRequestOtherController,
+                                  style: const TextStyle(fontSize: 13, color: Colors.black),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    hintText: 'Specify the request',
+                                    hintStyle: TextStyle(
+                                      color: AppColors.hwSlate400,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                          _sectionLabel(requestType == '3' ? 'Enquiry' : 'Remarks'),
+                          _fieldBox(
+                            height: 72,
+                            child: TextField(
+                              controller: _remarksController,
+                              style: const TextStyle(fontSize: 13, color: Colors.black),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                isDense: true,
+                                hintText: requestType == '3'
+                                    ? 'Write Enquiry'
+                                    : requestType == '1'
+                                        ? 'Describe the fault'
+                                        : 'Add remarks',
+                                hintStyle: TextStyle(
+                                  color: AppColors.hwSlate400,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                              maxLines: 4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Obx(() => error.value
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              errorText.value,
+                              style: GoogleFonts.roboto(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink()),
+                    if (requestType == '1') ...[
+                      const SizedBox(height: 12),
+                      _sectionLabel('Fault image'),
+                      PopupMenuButton<String>(
+                        enabled: !isLoading,
+                        position: PopupMenuPosition.under,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        onSelected: (value) async {
+                          setState(() => isLoading = true);
+                          final source = value == 'gallery'
+                              ? ImageSource.gallery
+                              : ImageSource.camera;
+                          final image = await _picker.pickImage(source: source);
+                          if (image != null) {
+                            final original = File(image.path);
+                            final compressed = await _compressImage(original);
+                            setState(() => selectedImage = compressed);
+                          }
+                          setState(() => isLoading = false);
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'gallery',
+                            child: Row(
+                              children: [
+                                Icon(Icons.photo_library_outlined),
+                                SizedBox(width: 10),
+                                Text('Choose from Gallery'),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'camera',
+                            child: Row(
+                              children: [
+                                Icon(Icons.camera_alt_outlined),
+                                SizedBox(width: 10),
+                                Text('Take a Photo'),
+                              ],
+                            ),
+                          ),
+                        ],
+                        child: selectedImage == null
+                            ? DottedUploadCard(isLoading: isLoading, height: height)
+                            : SelectedImagePreview(
+                                file: selectedImage!,
+                                onRemove: () => setState(() => selectedImage = null),
+                              ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    if (requestType != '3') _inclusionsExclusionsBeforeSubmit(),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: submitRequest,
+                        child: Text(
+                          'Submit Request',
+                          style: GoogleFonts.roboto(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1489,13 +1660,14 @@ class _AddAddressWidgetState extends State<NewServiceRequestWidget> {
       img.Image resizedImage = img.copyResize(image,
           width: 800); // Reduce width, maintain aspect ratio
 
-      // Compress image
+      // Compress image (JPEG quality 1–100)
       final compressedBytes =
-      img.encodeJpg(resizedImage, quality: 200); // Reduce quality
+      img.encodeJpg(resizedImage, quality: 75);
 
       // Save to a temporary file
       final tempDir = Directory.systemTemp;
-      final tempFile = File('${tempDir.path}/compressed_image.jpg');
+      final tempFile = File(
+          '${tempDir.path}/compressed_${DateTime.now().millisecondsSinceEpoch}.jpg');
       await tempFile.writeAsBytes(compressedBytes);
 
       print("Compressed Image Size: ${tempFile.lengthSync() / 1024} KB");
@@ -1550,10 +1722,10 @@ class DottedUploadCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Upload Issue Image',
+                    'Upload fault image',
                     style: GoogleFonts.roboto(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                       color: Colors.black87,
                     ),
                   ),

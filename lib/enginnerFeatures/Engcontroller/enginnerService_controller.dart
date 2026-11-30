@@ -24,6 +24,9 @@ class EnginnerserviceController extends GetxController {
   var opplist = <dynamic>[].obs;
   var filteredList = <dynamic>[].obs;
   var oppdetails = [].obs;
+  /// Bumps after each list fetch so cards reload visit-track (start/end)
+  /// even when service_status stays 5.
+  var listVersion = 0.obs;
 
   var updateRequest = {}.obs;
   var errorMessage3 = ''.obs;
@@ -88,33 +91,44 @@ class EnginnerserviceController extends GetxController {
     }
   }
   @override
-  Future<void> engineerServiceList(BuildContext context) async {
+  Future<void> engineerServiceList(BuildContext context,
+      {bool showLoader = true}) async {
     print('fetching 1 api');
     try {
-      isLoading.value = true;
+      if (showLoader) isLoading.value = true;
       final result = await qc.servicesList(context);
       print(result);
       result.fold((failure) {
-        isLoading.value = false;
+        if (showLoader) isLoading.value = false;
         errorMessage.value = 'Error: ${failure.message}';
         print(errorMessage.value);
       },
               (responseData) {
                 if (responseData['data'] is List) {
-                  opplist.value = responseData['data'];
-                  // Mirror the full list — the screen-level status dropdown
-                  // handles "All / Closed / open" filtering. Calling
-                  // searchServicesStatus(1) here would silently drop status
-                  // 9 (Closed) so the dropdown's "Closed" returns nothing.
-                  filteredList.value = responseData['data'];
+                  final data = List<dynamic>.from(responseData['data']);
+                  opplist
+                    ..clear()
+                    ..addAll(data);
+                  opplist.refresh();
+                  filteredList
+                    ..clear()
+                    ..addAll(data);
+                  filteredList.refresh();
+                  listVersion.value++;
+                } else {
+                  opplist.clear();
+                  opplist.refresh();
+                  filteredList.clear();
+                  filteredList.refresh();
+                  listVersion.value++;
                 }
             print('***********Opportunity data successfully fetched in controller');
             errorMessage.value = '';
-            isLoading.value = false;
+            if (showLoader) isLoading.value = false;
           }
       );
     } catch (e) {
-      isLoading.value = false;
+      if (showLoader) isLoading.value = false;
       errorMessage.value = 'An error occurred: ${e.toString()};';
       print(errorMessage.value);
 
@@ -199,6 +213,51 @@ class EnginnerserviceController extends GetxController {
         'success': false,
         'message': e.toString()
       }; // Return an error response
+    }
+  }
+
+  Future<Map<String, dynamic>> updateBookField(
+      BuildContext context, int serviceId, String bookField) async {
+    try {
+      final result = await qc.updateBookField(context, serviceId, bookField);
+      return result.fold(
+        (failure) => {'success': false, 'message': failure.message},
+        (responseData) => responseData is Map<String, dynamic>
+            ? responseData
+            : {'success': false, 'message': 'Unexpected response'},
+      );
+    } catch (e) {
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> generateServiceReport(
+      BuildContext context, int serviceId,
+      {String shockCount = '',
+      String emseCount = '',
+      String arrival = '',
+      String departure = ''}) async {
+    try {
+      isLoading3.value = true;
+      final result = await qc.generateServiceReport(context, serviceId,
+          shockCount: shockCount,
+          emseCount: emseCount,
+          arrival: arrival,
+          departure: departure);
+      return result.fold((failure) {
+        isLoading3.value = false;
+        errorMessage3.value = 'Error: ${failure.message}';
+        return {'success': false, 'message': failure.message};
+      }, (responseData) {
+        isLoading3.value = false;
+        errorMessage3.value = '';
+        return responseData is Map<String, dynamic>
+            ? responseData
+            : {'success': false, 'message': 'Unexpected response'};
+      });
+    } catch (e) {
+      isLoading3.value = false;
+      return {'success': false, 'message': e.toString()};
     }
   }
   @override

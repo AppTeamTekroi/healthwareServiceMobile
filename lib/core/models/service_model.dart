@@ -23,7 +23,6 @@ class ServiceModel {
   final String? enquiryRequestOther;
   final String? faultCategory;
   final String? faultCategoryOthers;
-  final String? priority;
   final String? serviceDate;
   final String? remarks;
   final String? reason;
@@ -38,9 +37,14 @@ class ServiceModel {
   final String? servicePdf;
   final String? createdAt;
   final String? updatedAt;
+  final int? parentServiceId;
+  final int? rootServiceId;
+  final String? parentServiceNoPrefix;
+  final bool? isReopen;
 
   // ---- joined equipment fields ----
   final String? equipmentName;
+  final String? equipmentPrinciple;
   final String? model;
   final String? serialNo;
   final String? dateOfInstallation;
@@ -78,7 +82,6 @@ class ServiceModel {
     this.enquiryRequestOther,
     this.faultCategory,
     this.faultCategoryOthers,
-    this.priority,
     this.serviceDate,
     this.remarks,
     this.reason,
@@ -93,7 +96,12 @@ class ServiceModel {
     this.servicePdf,
     this.createdAt,
     this.updatedAt,
+    this.parentServiceId,
+    this.rootServiceId,
+    this.parentServiceNoPrefix,
+    this.isReopen,
     this.equipmentName,
+    this.equipmentPrinciple,
     this.model,
     this.serialNo,
     this.dateOfInstallation,
@@ -116,11 +124,32 @@ class ServiceModel {
       return int.tryParse('$v');
     }
 
-    String? asStr(dynamic v) => v?.toString();
+    String? asStr(dynamic v) {
+      final s = '${v ?? ''}'.trim();
+      if (s.isEmpty || s == 'null' || s.toUpperCase() == 'NA') return null;
+      return s;
+    }
+
+    String? coverage(List<String> keys) {
+      Map<String, dynamic>? ctr;
+      final raw = m['contract'];
+      if (raw is Map) ctr = Map<String, dynamic>.from(raw);
+      for (final k in keys) {
+        dynamic v;
+        if (k.startsWith('contract.')) {
+          v = ctr?[k.substring(9)];
+        } else {
+          v = m[k];
+        }
+        final s = asStr(v);
+        if (s != null) return s;
+      }
+      return null;
+    }
 
     return ServiceModel(
       id: asInt(m['id']),
-      serviceRequestId: asInt(m['serviceRequestId'] ?? m['service_id']),
+      serviceRequestId: asInt(m['serviceRequestId'] ?? m['service_id'] ?? m['id']),
       serviceNoPrefix: asStr(m['service_no_prefix']),
       equipmentId: asInt(m['equipmentId']),
       equipmentRegion: asStr(m['equipment_region']),
@@ -139,7 +168,6 @@ class ServiceModel {
       enquiryRequestOther: asStr(m['enquiry_request_other']),
       faultCategory: asStr(m['fault_category']),
       faultCategoryOthers: asStr(m['fault_category_others']),
-      priority: asStr(m['priority']),
       serviceDate: asStr(m['service_date']),
       remarks: asStr(m['remarks']),
       reason: asStr(m['reason']),
@@ -154,14 +182,29 @@ class ServiceModel {
       servicePdf: asStr(m['service_pdf']),
       createdAt: asStr(m['createdAt']),
       updatedAt: asStr(m['updatedAt']),
-      equipmentName: asStr(m['equipment_name']),
+      parentServiceId: asInt(m['parent_service_id']),
+      rootServiceId: asInt(m['root_service_id']),
+      parentServiceNoPrefix: asStr(m['parent_service_no_prefix']),
+      isReopen: m['is_reopen'] == true || m['parent_service_id'] != null,
+      equipmentName: asStr(m['equipment_name'] ?? m['equipment']),
+      equipmentPrinciple: asStr(m['equipment_principle'] ?? m['principal']),
       model: asStr(m['model']),
       serialNo: asStr(m['serial_no']),
       dateOfInstallation: asStr(m['Date_of_installation']),
       region: asStr(m['Region']),
-      expiryOfWarranty: asStr(m['expiry_of_warranty']),
-      typeOfContract: asStr(m['type_of_contract']),
-      contractEndDate: asStr(m['contract_end_date']),
+      expiryOfWarranty: coverage([
+        'expiry_of_warranty',
+        'warranty_expiry',
+        'contract.warranty_expiry',
+      ]),
+      typeOfContract: coverage([
+        'type_of_contract',
+        'contract.ContractType',
+      ]),
+      contractEndDate: coverage([
+        'contract_end_date',
+        'contract.EndDate',
+      ]),
       warrantyStatus: asInt(m['warranty_status']),
       contractStatus: asInt(m['contract_status']),
       spareUsage: asInt(m['spare_usage']),

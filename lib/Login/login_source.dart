@@ -23,6 +23,7 @@ class AuthService {
 
         body: jsonEncode(requestBody),
       );
+
       print("response in auth");
       print('post response ${response.body}');
 

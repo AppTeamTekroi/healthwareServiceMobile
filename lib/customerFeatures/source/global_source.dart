@@ -13,7 +13,7 @@ import '../../core/API/URLConst.dart';
 import 'package:get/get.dart';
 abstract class GlobalSourceRepository {
   Future<Either<Failure, dynamic>> contactList(BuildContext context);
-  Future<Either<Failure, dynamic>> addressList(BuildContext context);
+  // Future<Either<Failure, dynamic>> addressList(BuildContext context);
   Future<Either<Failure, dynamic>> profileList();
 
 // Future<Either<Failure, dynamic>> Opportunitydetails(BuildContext context,int qd_int);
@@ -87,52 +87,52 @@ class GlobalSourceImpl implements GlobalSourceRepository {
   }
 
   @override
-  Future<Either<Failure, dynamic>> addressList(BuildContext context) async {
-    try {
-      id = await getUserName();
-
-      final headers = await ApiHelper.getHeaders();
-      final url = Uri.parse(
-          '${URLConst.baseURL}${URLConst.addressApi}$id');
-      print(url);
-      final response = await http.get(
-        url,
-        headers: headers,
-      );
-      //  print("List fetched: ${response.body}");
-
-      if (response.statusCode == 401) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Unauthorized access'),
-            duration: Duration(seconds: 3),
-            backgroundColor: Colors.red,
-          ),
-        );
-        UnauthDilogbox(); // Call your custom dialog here if needed.
-        return Left(Failure(
-          statusCode: 401,
-          message: 'Unauthorized access',
-        ));
-      }
-
-      if (response.statusCode == 200) {
-        // print("Opportunity List fetched: ${response.body}");
-        final Map<String, dynamic> jsonResponse = json.decode(response.body);
-        return Right(jsonResponse);
-      } else {
-        return Left(Failure(
-          statusCode: response.statusCode,
-          message: 'Failed to fetch Opportunity list data',
-        ));
-      }
-    } catch (e) {
-      return Left(Failure(
-        statusCode: 500,
-        message: 'Error occurred: $e',
-      ));
-    }
-  }
+  // Future<Either<Failure, dynamic>> addressList(BuildContext context) async {
+  //   try {
+  //     id = await getUserName();
+  //
+  //     final headers = await ApiHelper.getHeaders();
+  //     final url = Uri.parse(
+  //         '${URLConst.baseURL}${URLConst.addressApi}$id');
+  //     print(url);
+  //     final response = await http.get(
+  //       url,
+  //       headers: headers,
+  //     );
+  //     //  print("List fetched: ${response.body}");
+  //
+  //     if (response.statusCode == 401) {
+  //       ScaffoldMessenger.of(context).showSnackBar(
+  //         SnackBar(
+  //           content: Text('Unauthorized access'),
+  //           duration: Duration(seconds: 3),
+  //           backgroundColor: Colors.red,
+  //         ),
+  //       );
+  //       UnauthDilogbox(); // Call your custom dialog here if needed.
+  //       return Left(Failure(
+  //         statusCode: 401,
+  //         message: 'Unauthorized access',
+  //       ));
+  //     }
+  //
+  //     if (response.statusCode == 200) {
+  //       // print("Opportunity List fetched: ${response.body}");
+  //       final Map<String, dynamic> jsonResponse = json.decode(response.body);
+  //       return Right(jsonResponse);
+  //     } else {
+  //       return Left(Failure(
+  //         statusCode: response.statusCode,
+  //         message: 'Failed to fetch Opportunity list data',
+  //       ));
+  //     }
+  //   } catch (e) {
+  //     return Left(Failure(
+  //       statusCode: 500,
+  //       message: 'Error occurred: $e',
+  //     ));
+  //   }
+  // }
   @override
   Future<Either<Failure, dynamic>> profileList() async {
     try {

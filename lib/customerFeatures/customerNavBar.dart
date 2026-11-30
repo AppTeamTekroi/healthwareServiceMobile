@@ -14,12 +14,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../Login/loginScreen.dart';
 import '../ui/Buttons/button.dart';
+import '../ui/CommonBackground.dart';
 import '../ui/assets/app_assets.dart';
 import '../ui/color/appColor.dart';
+import '../ui/loading.dart';
 import 'Screens/EquipmentScreen.dart';
 import 'Screens/ProfileScreen.dart';
 import 'Screens/ServiceScreen.dart';
 import 'controller/equipment_controller.dart';
+import 'controller/service_controller.dart';
 
 
 class BottomNav extends StatefulWidget {
@@ -32,32 +35,67 @@ class _BottomNavState extends State<BottomNav> {
   UserController uc = Get.put(UserController());
   LoginController lc = Get.put(LoginController());
   GlobalController gc =  Get.put(GlobalController());
+  final ServiceController serviceController = Get.put(ServiceController());
 
 
   @override
   void initState() {
     super.initState();
     getUserName();
-   gc.fetchData();
-   gc.profileList();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prefetch());
+  }
+
+  Future<void> _prefetch() async {
+    LoadingOverlay.show('Loading...');
+    try {
+      await Future.wait([
+        gc.fetchData(),
+        gc.profileList(),
+        serviceController.serviceList(context),
+      ]);
+    } finally {
+      LoadingOverlay.hide();
+    }
+  }
+
+  Future<void> _refreshCurrentTab() async {
+    if (!mounted) return;
+    switch (_selectedIndex) {
+      case 0:
+        await gc.fetchData(showLoader: false);
+        break;
+      case 1:
+        await gc.fetchData(showLoader: false);
+        break;
+      case 2:
+        await serviceController.serviceList(context, showLoader: false);
+        break;
+      case 3:
+        await gc.profileList(showLoader: false);
+        break;
+    }
   }
 
   int _selectedIndex = 0;
-  bool _isProfileSelected = false;
 
-  List<Widget> pages = [
+  final List<Widget> pages = [
     Dashboard(),
     EquipmentScreen(),
     Servicescreen(),
     Profile(),
-   // Contactscreen(),
   ];
 
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
-      _isProfileSelected = false;
       uc.pageNumber.value = index;
+    });
+  }
+
+  void _openMenuPage(Widget page) {
+    Navigator.pop(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Get.to(() => page);
     });
   }
   Future<bool> _onWillPop() async {
@@ -88,6 +126,13 @@ class _BottomNavState extends State<BottomNav> {
   Widget build(BuildContext context) {
     final h = MediaQuery.of(context).size.height;
     final w = MediaQuery.of(context).size.width;
+    final profileName = '${gc.profile['name'] ?? ''}'.trim();
+    final profileEmail = '${gc.profile['email'] ?? ''}'.trim();
+    final displayName =
+        profileName.isNotEmpty && profileName != 'null' ? profileName : name;
+    final displayEmail = profileEmail.isNotEmpty && profileEmail != 'null'
+        ? profileEmail
+        : '';
 
 
     return  PopScope(
@@ -104,6 +149,7 @@ class _BottomNavState extends State<BottomNav> {
 
 
       child:Scaffold(
+        backgroundColor: Colors.transparent,
         // appBar: AppBar(
         //   backgroundColor: Colors.white,
         //   automaticallyImplyLeading: false,
@@ -123,6 +169,7 @@ class _BottomNavState extends State<BottomNav> {
         //       Spacer(), // Push notification bell to the far right
         //       GestureDetector(
         //         onTap: () => showModalBottomSheet(
+        //           useSafeArea: true,
         //           isScrollControlled: true,
         //           context: context,
         //           builder: (context) => Padding(
@@ -231,6 +278,7 @@ class _BottomNavState extends State<BottomNav> {
         //         alignment: Alignment.centerRight,
         //         child: GestureDetector(
         //           onTap: () => showModalBottomSheet(
+        //             useSafeArea: true,
         //             isScrollControlled: true,
         //             context: context,
         //             builder: (context) => Padding(
@@ -290,6 +338,7 @@ class _BottomNavState extends State<BottomNav> {
         //         padding: EdgeInsets.symmetric(horizontal: w *0.0002),
         //         child: GestureDetector(
         //             onTap: ()=> showModalBottomSheet(
+        //               useSafeArea: true,
         //               isScrollControlled: true,
         //               context: context,
         //               builder: (context) => Padding(
@@ -387,45 +436,65 @@ class _BottomNavState extends State<BottomNav> {
               ],
             ),
 
-            // Right icon (bell/notification)
+            // Right icons (refresh + notification)
             Align(
               alignment: Alignment.centerRight,
-              child: GestureDetector(
-                onTap: () => showModalBottomSheet(
-                  isScrollControlled: true,
-                  context: context,
-                  builder: (context) => Padding(
-                    padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-                    child: Notificationwidget(),
-                  ),
-                ),
-                child: Stack(
-                  alignment: Alignment.topRight,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Image.asset(AppImagePaths.bell, height: 24, width: 24),
-                    ),
-                    Positioned(
-                      right: 6,
-                      top: 7,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // GestureDetector(
+                  //   onTap: _refreshCurrentTab,
+                  //   child: const Padding(
+                  //     padding: EdgeInsets.all(8),
+                  //     child: Icon(Icons.refresh_rounded, size: 24),
+                  //   ),
+                  // ),
+                  GestureDetector(
+                    onTap: () => showModalBottomSheet(
+                      useSafeArea: true,
+                      isScrollControlled: true,
+                      context: context,
+                      builder: (context) => Padding(
+                        padding: EdgeInsets.only(
+                            bottom: MediaQuery.of(context).viewInsets.bottom),
+                        child: Notificationwidget(),
                       ),
                     ),
-                  ],
-                ),
+                    child: Stack(
+                      alignment: Alignment.topRight,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Image.asset(AppImagePaths.bell,
+                              height: 24, width: 24),
+                        ),
+                        Positioned(
+                          right: 6,
+                          top: 7,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
-        body: _isProfileSelected ? Profile() : pages[_selectedIndex],
+        body: CommonBackground(
+          child: IndexedStack(
+            index: _selectedIndex,
+            children: pages,
+          ),
+        ),
 
         bottomNavigationBar:   ClipRect(
 
@@ -493,7 +562,9 @@ class _BottomNavState extends State<BottomNav> {
               padding: EdgeInsets.zero,
               children: [
                 DrawerHeader(
-                  decoration: BoxDecoration(color: Colors.white),
+                  margin: EdgeInsets.zero,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  decoration: const BoxDecoration(color: Colors.white),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -501,12 +572,38 @@ class _BottomNavState extends State<BottomNav> {
                         radius: 26,
                         backgroundColor: Colors.white,
                         child: ClipOval(
-                          child: Image.asset(AppImagePaths.kims, fit: BoxFit.cover, width: 50, height: 50),
+                          child: Image.asset(AppImagePaths.kims,
+                              fit: BoxFit.cover, width: 50, height: 50),
                         ),
                       ),
-                      SizedBox(height: 10),
-                      Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      Text("$name@gmail.com", style: TextStyle(fontSize: 14, color: Colors.grey)),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.roboto(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              displayEmail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.roboto(
+                                fontSize: 13,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -514,9 +611,8 @@ class _BottomNavState extends State<BottomNav> {
                   leading: Icon(Icons.perm_identity, color: Colors.grey[600]),
                   title: Text('Profile', style: GoogleFonts.roboto(fontWeight: FontWeight.w500, color: AppColors.text)),
                   onTap: () {
-                    setState(() {
-                    //  _isProfileSelected = true; // Show Profile Page
-                    });
+                    _onItemTapped(3);
+
                     Navigator.pop(context);
                   },
                 ),
@@ -524,7 +620,7 @@ class _BottomNavState extends State<BottomNav> {
                   leading: Image.asset(AppImagePaths.icon2, width: 24),
                   title: Text('Equipment'),
                   onTap: () {
-                  //  _onItemTapped(1);
+                   _onItemTapped(1);
                     Navigator.pop(context);
                   },
                 ),
@@ -532,25 +628,19 @@ class _BottomNavState extends State<BottomNav> {
                   leading: Image.asset(AppImagePaths.icon3, width: 24),
                   title: Text('Service'),
                   onTap: () {
-                  //  _onItemTapped(2);
+                   _onItemTapped(2);
                     Navigator.pop(context);
                   },
                 ),
                 ListTile(
                   leading: Image.asset(AppImagePaths.icon4, width: 24),
                   title: Text('Training'),
-                  onTap: () {
-                  //  _onItemTapped(3);
-                    Navigator.pop(context);
-                  },
+                  onTap: () => _openMenuPage(const Trainingscreen()),
                 ),
                 ListTile(
                   leading: Image.asset(AppImagePaths.icon5, width: 24),
-                  title: Text('Contact'),
-                  onTap: () {
-                  //  _onItemTapped(4);
-                    Navigator.pop(context);
-                  },
+                  title: Text('Contact Details'),
+                  onTap: () => _openMenuPage(const Contactscreen()),
                 ),
     SizedBox(height: h*0.25,),
     Padding(

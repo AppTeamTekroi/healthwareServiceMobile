@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../ui/color/appColor.dart';
+import '../../ui/hw_safe.dart';
 import '../../ui/loading.dart';
 import '../../ui/widgets/CommonWidget.dart';
 import '../ManagerController/managerService_controller.dart';
@@ -180,7 +181,8 @@ class _PmScheduleSheetState extends State<PmScheduleSheet> {
     final media = MediaQuery.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-      child: Container(
+      child: HwSafeBottom(
+        child: Container(
         constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -331,6 +333,7 @@ class _PmScheduleSheetState extends State<PmScheduleSheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

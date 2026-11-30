@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -19,12 +20,20 @@ void main() {
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
-  ]).then((_) async{
-    await Firebase.initializeApp();
-    await FirebaseMessaging.instance.requestPermission();
-    await initFCM();
+  ]).then((_) async {
     runApp(const MyApp());
+    await _startMobileServices();
+
   });
+}
+
+/// Push messaging needs a native Firebase app. Web has no Firebase web config,
+/// and a failed init used to stop the app before any screen was drawn.
+Future<void> _startMobileServices() async {
+  if (kIsWeb) return;
+  await Firebase.initializeApp();
+  await FirebaseMessaging.instance.requestPermission();
+  await initFCM();
 }
 
 class MyApp extends StatelessWidget {
@@ -33,7 +42,7 @@ class MyApp extends StatelessWidget {
   Future<Map<String, dynamic>> _checkLoginStatus() async {
     final LoginController loginController = Get.put(LoginController());
     await loginController.loadLoginState();
-  //  return loginController.isLogin.value;
+   // return loginController.isLogin.value;
     return {
       "isLogin": loginController.isLogin.value,
       "loginType": loginController.loginType ?? 1,
@@ -81,95 +90,4 @@ class MyApp extends StatelessWidget {
 }
 
 
-
-
-
-// class MyHomePage extends StatefulWidget {
-//   const MyHomePage({super.key, required this.title});
-//   final String title;
-//
-//   @override
-//   State<MyHomePage> createState() => _MyHomePageState();
-// }
-//
-// class _MyHomePageState extends State<MyHomePage> {
-//   late InAppWebViewController _webViewController;
-//   final String _url = 'https://healthwareindia.com/';  // Use string URL
-//   bool _isLoading = true; // Flag to track loading state
-//
-//   @override
-//   void initState() {
-//     super.initState();
-//
-//   }
-  //
-  // @override
-  // Widget build(BuildContext context) {
-  //   final h = MediaQuery.of(context).size.height;
-  //   final w= MediaQuery.of(context).size.width;
-  //   return Scaffold(
-  //     body: Stack(
-  //       children: [
-  //         Container(
-  //           width: 150,
-  //           height: 200,
-  //           decoration: BoxDecoration(
-  //             shape: BoxShape.circle, // Ensures it's a circle
-  //             gradient: RadialGradient(
-  //               center: Alignment.center,
-  //               radius: 0.01,
-  //               colors: [
-  //                 Color.fromRGBO(70, 240, 128, 1.0),
-  //                 Color.fromRGBO(70, 240, 138, 0.15),
-  //               ],
-  //             ),
-  //           ),
-  //         ),
-  //
-  //         Padding(
-  //           padding: const EdgeInsets.only(top: 20),
-  //           child: InAppWebView(
-  //             initialUrlRequest: URLRequest(url: WebUri(_url)), // Use WebUri
-  //             onWebViewCreated: (InAppWebViewController controller) {
-  //               _webViewController = controller;
-  //             },
-  //             onLoadStart: (controller, url) {
-  //               setState(() {
-  //                 _isLoading = true; // Show loading indicator when page starts loading
-  //               });
-  //               print("WebView started loading: $url");
-  //             },
-  //             onLoadStop: (controller, url) {
-  //               setState(() {
-  //                 _isLoading = false; // Hide loading indicator when page finishes loading
-  //               });
-  //               print("WebView finished loading: $url");
-  //             },
-  //           ),
-  //         ),
-  //
-  //         if (_isLoading)
-  //           Center(
-  //             child: CircularProgressIndicator(color: Colors.red,),
-  //           ),
-  //       ],
-  //     ),
-  //     floatingActionButton: FloatingActionButton.extended(
-  //       backgroundColor: Colors.red,
-  //       onPressed: () {
-  //         Get.to(() => LoginScreen()); // Navigate to LoginScreen
-  //         print("Login button pressed.");
-  //       },
-  //       label: const Text(
-  //         'Login',
-  //         style: TextStyle(color: Colors.white),
-  //       ),
-  //       icon: const Icon(
-  //         Icons.login,
-  //         color: Colors.white,
-  //       ),
-  //     ),
-  //   );
-  //}
-//}
 

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../ui/CommonBackground.dart';
 import '../../ui/assets/app_assets.dart';
 import '../../ui/color/appColor.dart';
-import '../../ui/headers.dart';
+import '../../ui/widgets/CommonWidget.dart';
 
 class EngTrainingscreen extends StatefulWidget {
   const EngTrainingscreen({super.key});
@@ -14,220 +13,256 @@ class EngTrainingscreen extends StatefulWidget {
 }
 
 class _TrainingscreenState extends State<EngTrainingscreen> {
+  static const _materials = <_TrainingItem>[
+    _TrainingItem(
+      product: 'EMS',
+      title: 'Lithoclast Master / L II',
+      type: 'PDF',
+      detail:
+          'PM checklist: electrical, pneumatic, Lithovac and ultrasound modality. Record impulse count and software version.',
+    ),
+    _TrainingItem(
+      product: 'LISA',
+      title: 'Revolix / Sphinx / Sphinx Jr',
+      type: 'Video',
+      detail:
+          'Laser safety, fibre inspection, cooling circuit, desiccant colour and output-power check at 10 / 50 / 100%.',
+    ),
+    _TrainingItem(
+      product: 'Dornier',
+      title: 'Delta III / Sigma / H35',
+      type: 'PDF',
+      detail:
+          'ESWL setup, coupling, treatment head alignment and water-circuit maintenance for the visit.',
+    ),
+    _TrainingItem(
+      product: 'Trilogy',
+      title: 'ESWL Trilogy',
+      type: 'Brochure',
+      detail:
+          'Product overview, accessories list and on-site checks before starting a PMS visit.',
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
-    final w = MediaQuery.of(context).size.width;
-
-
     return Scaffold(
-      body: CommonBackground(
-       // padding: const EdgeInsets.symmetric(horizontal: 16.0),
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Column(
-            children: [
-              SizedBox(height: h*0.01,),
-              // CommonHeader(Colors.white),
-              //
-              // SizedBox(height: h*0.012,),
-              // Row(
-              //   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              //   children: [
-              //     Text("Training",style: GoogleFonts.roboto(fontWeight: FontWeight.w700,fontSize: 18),),
-              //     Container(
-              //       decoration: BoxDecoration(
-              //           borderRadius: BorderRadius.circular(7),
-              //           color: AppColors.primary
-              //       ),
-              //       child: Icon(
-              //         Icons.add,
-              //         size: 24,
-              //         color: Colors.white,
-              //       ),
-              //     ),
-              //
-              //   ],
-              // ),
-              // SizedBox(height: h*0.015),
-              //
-              // Container(
-              //   margin: EdgeInsets.only(right: 0, left: 0),
-              //   decoration: BoxDecoration(
-              //     // color: AppColors.primary,
-              //     // color: Colors.white,
-              //     borderRadius: BorderRadius.circular(30),
-              //     border:
-              //     Border.all(color: Colors.grey.shade300),
-              //   ),
-              //
-              //   child: Padding(
-              //     padding: const EdgeInsets.only(left: 10, right: 5),
-              //     child: TextField(
-              //       decoration: InputDecoration(
-              //
-              //           prefixIcon: Icon(Icons.search_sharp,color: Color(0xFF6B7f80),size:29),
-              //           hintText: "Search ",
-              //           hintStyle: GoogleFonts.roboto(fontSize: 18, fontWeight: FontWeight.w400),
-              //           border: InputBorder.none,
-              //           suffixIcon: Icon(Icons.tune,color: Color(0xFFCDD4D4),size:29,)
-              //
-              //         //Obx(
-              //         // () => customerController.filteredcust.isNotEmpty
-              //         // ?
-              //         //     Padding(
-              //         //   padding: const EdgeInsets.only(top: 15),
-              //         //   child: Padding(
-              //         //     padding: const EdgeInsets.only(left: 8, right: 8),
-              //         //     child: Text(
-              //         //       'Search',
-              //         //       style: TextStyle(fontSize: 15),
-              //         //     ),
-              //         //   ),
-              //         // ),
-              //         //     : Icon(
-              //         //   Icons.search,
-              //         //   color: Colors.grey,
-              //         // ),
-              //         //   ),
-              //       ),
-              //       onChanged: (val) {
-              //         print(';hitting in page');
-              //
-              //         if(val.length > 5) {
-              //           // customerController.searchQuery.value = val;
-              //
-              //           //  _fetchData();
-              //         }
-              //         // customerController.filteredcust.value = customerController.customerslist
-              //         // .where((item) => item["card_name"]
-              //         // .toLowerCase()
-              //         // .contains(val.toLowerCase()))
-              //         // .toList();
-              //       },
-              //       //   customerController.searchProductByName(val);
-              //       // },
-              //     ),
-              //   ),
-              //   // actions: [
-              //   //  // if (widget.customerId != null)
-              //   //     Padding(
-              //   //       padding: const EdgeInsets.only(right: 15),
-              //   //       child: GestureDetector(
-              //   //         child: FaIcon(
-              //   //           FontAwesomeIcons.barcode,
-              //   //           color: Colors.black,
-              //   //         ),
-              //   //       ),
-              //   //     ),
-              //   //  // if (widget.customerId != null)
-              //   //     Padding(
-              //   //       padding: const EdgeInsets.only(right: 10),
-              //   //       child: GestureDetector(
-              //   //         onTap: () {
-              //   //           //   Get.to(() => CartScreen(customerId: widget.customerId));
-              //   //         },
-              //   //         child: Icon(
-              //   //           Icons.shopping_cart_outlined,
-              //   //           color: Colors.black,
-              //   //         ),
-              //   //       ),
-              //   //     ),
-              //   // ],
-              // ),
-               SizedBox(height: h*0.015),
+      backgroundColor: Colors.transparent,
+      body: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+        itemCount: _materials.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Text(
+              'Training',
+              style: GoogleFonts.roboto(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            );
+          }
+          return _card(_materials[i - 1]);
+        },
+      ),
+    );
+  }
 
-              Card(
-                elevation: 0.5,
-                color: Colors.black12,
-                shape:  RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12.0),
-                  side: BorderSide(color: Colors.white, width: 1), // white border
-
-                ),
-
-                child: Container(
-                  // width: w,
-                  // height: h * 0.7,
-                  // decoration: const BoxDecoration(
-                  //   color: Colors.white,
-                  //   borderRadius: BorderRadius.only(
-                  //     topLeft: Radius.circular(22),
-                  //     topRight: Radius.circular(22),
-                  //   ),
-                  // ),
-                  child:
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: w * 0.02, vertical: h * 0.01),
-                    child: Row(
-
-                      children: [
-                        Container(
-                          width: 50,
-                          height: 50,
-                          margin: EdgeInsets.only(right: 12),
-                          decoration: BoxDecoration(
+  Widget _card(_TrainingItem item) {
+    return InkWell(
+      onTap: () => _openDetails(item),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        decoration: CommonStyles.listingPanel(),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              padding: const EdgeInsets.all(6),
+              child: Image.asset(AppImagePaths.applogo, fit: BoxFit.contain),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.title,
+                          style: GoogleFonts.roboto(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Image.asset(AppImagePaths.applogo, fit: BoxFit.contain),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("USG",style: GoogleFonts.roboto(fontWeight: FontWeight.w500,fontSize: 17,color: Colors.white),),
-
-                                  PopupMenuButton<int>(
-                                    color: Colors.white,
-                                    icon: Icon(Icons.more_horiz_outlined,color: Colors.white), // Three-dot menu icon
-                                    onSelected: (value) {
-                                      if (value == 1) {
-                                        print("Option 1 Clicked");
-                                      } else if (value == 2) {
-                                        print("Option 2 Clicked");
-                                      }else if (value == 3) {
-                                        print("Option 2 Clicked");
-                                      }else if (value == 4) {
-                                        print("Option 2 Clicked");
-                                      }
-                                    },
-                                    itemBuilder: (context) => [
-                                      PopupMenuItem(
-                                        value: 1,
-                                        child: Text("pdf",style: GoogleFonts.roboto(fontWeight: FontWeight.w500,fontSize: 15),),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 2,
-                                        child: Text("Viedo",style: GoogleFonts.roboto(fontWeight: FontWeight.w500,fontSize: 15),),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 2,
-                                        child: Text("Brochure",style: GoogleFonts.roboto(fontWeight: FontWeight.w500,fontSize: 15),),
-                                      ),
-                                    ],
-                                  )
-
-                                ],
-                              ),
-                              //Text("Purchased Date: @5/01/2025",style:GoogleFonts.roboto(fontWeight: FontWeight.w400,color: Colors.white),)
-                            ],
                           ),
                         ),
-                      ],
+                      ),
+                      _chip(item.type),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    item.product,
+                    style: GoogleFonts.roboto(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white70,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.detail,
+                    style: GoogleFonts.roboto(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String type) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white54),
+      ),
+      child: Text(
+        type,
+        style: GoogleFonts.roboto(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDetails(_TrainingItem item) async {
+    await showModalBottomSheet<void>(
+      useSafeArea: true,
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    height: 3,
+                    width: 70,
+                    decoration: BoxDecoration(
+                      color: AppColors.hwSlate200,
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
-              )
-            ],
+                const SizedBox(height: 14),
+                Text(
+                  item.title,
+                  style: GoogleFonts.inter(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.hwSlate900,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _kv('Product', item.product),
+                _kv('Material', item.type),
+                const SizedBox(height: 8),
+                Text(
+                  'Details',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.hwSlate,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.detail,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: AppColors.hwSlate900,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
-
+        );
+      },
     );
   }
+
+  Widget _kv(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 80,
+            child: Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: AppColors.hwSlate,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.hwSlate900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrainingItem {
+  final String product;
+  final String title;
+  final String type;
+  final String detail;
+
+  const _TrainingItem({
+    required this.product,
+    required this.title,
+    required this.type,
+    required this.detail,
+  });
 }
