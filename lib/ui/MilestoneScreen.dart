@@ -52,11 +52,17 @@ class _MilestoneScreenState extends State<MilestoneScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: AppColors.hwBg,
       appBar: AppBar(
         backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        elevation: 0.5,
+        foregroundColor: AppColors.hwSlate900,
+        surfaceTintColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: AppColors.hwSlate200),
+        ),
         title: Text(
           'Milestones — ${widget.serviceCode}',
           style: GoogleFonts.inter(
@@ -72,7 +78,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> {
           ),
         ],
       ),
-      body: CommonBackground(
+      body: CommonBackground(withImage: false,
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -112,7 +118,7 @@ class _MilestoneScreenState extends State<MilestoneScreen> {
                             _formatDateTime(item['created_at']),
                             style: GoogleFonts.inter(
                               fontSize: 11,
-                              color: AppColors.white,
+                              color: AppColors.hwSlate900,
                             ),
                           ),
                         ),

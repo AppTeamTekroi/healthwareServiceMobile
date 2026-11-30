@@ -6,12 +6,12 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:healthware/customerFeatures/controller/global_controller.dart';
 import 'package:healthware/customerFeatures/controller/service_controller.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../ui/color/appColor.dart';
 import '../../ui/Buttons/button.dart';
 import '../../ui/ResponseDialogBox.dart';
+import '../../ui/hw_safe.dart';
 import '../../ui/loading.dart';
 import '../../ui/widgets/CommonWidget.dart';
 import '../controller/equipment_controller.dart';
@@ -45,15 +45,13 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
 
   GlobalController dc = Get.put(GlobalController());
   Map<String, String> request_drop = {
-    "1": "Book a Service",
+    "1": "Breakdown",
     "2": "PMS",
     "3": "Enquiry",
   };
   void clear() {
     tellusissue = '';
-    selectedValue = '';
     enquirydetail = '';
-    selectedValue = '';
     _issueController.clear();
     _remarksController.clear();
     _ConsumableController.clear();
@@ -81,20 +79,15 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
 
   String? enquirydetail;
 
-  String? selectedValue = '2';
   // String requestType = '1';
   // String tellusissue = '1';
   //
   // String enquirydetail = '2';
   //
-  // String? selectedValue = '1';
   var ship_id = ''.obs;
   var contact_id = ''.obs;
   var error = false.obs;
   var errorText = ''.obs;
-  final List<String> serviceTypes = ['Low','Medium','High'];
-  final TextEditingController _dateController = TextEditingController();
-
   final TextEditingController _remarksController = TextEditingController();
 
   final TextEditingController _issueController = TextEditingController();
@@ -104,14 +97,13 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
   void initState() {
     super.initState();
     _check();
-    _dateController.text = DateFormat('yyyy-MM-dd').format(DateTime.now());
     //  _fetch();
   }
 
   bool isNotToday = false;
 
   Future<void> _fetch() async {
-    await dc.addressList(context);
+    // await dc.addressList(context);
     await dc.contactList(context);
   }
   // void clear(){
@@ -131,10 +123,8 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
       isNotToday = true;
     }
     if (widget.data['service_type'] != null) {
-      _dateController.text = widget.data['service_date'] ?? '';
       _remarksController.text = widget.data['remarks'];
       requestType = widget.data['service_type'].toString();
-      selectedValue = widget.data['priority'];
     }
   }
   // bool isSameDate(DateTime date1, DateTime date2) {
@@ -164,7 +154,8 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;
-    return Container(
+    return HwSafeBottom(
+      child: Container(
       width: width,
       height: height * 0.7,
       decoration: const BoxDecoration(
@@ -579,73 +570,6 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
                   ),
                 ),
 
-              if (requestType == '1')
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(height: height * 0.015),
-                    Text(
-                      'Select Priority Level',
-                      style: GoogleFonts.roboto(
-                          fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: Row(
-                        children: [
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '1',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('Low', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                          SizedBox(width: 16),
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '2',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('Medium', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                          SizedBox(width: 16),
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: '3',
-                                groupValue: selectedValue,
-                                activeColor: Colors.red,
-                                onChanged: (String? value) {
-                                  setState(() {
-                                    selectedValue = value!;
-                                  });
-                                },
-                              ),
-                              Text('High', style: GoogleFonts.roboto()),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
               if (requestType == '3')
                 Column(
                   mainAxisAlignment: MainAxisAlignment.start,
@@ -876,55 +800,6 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
               //     ),
               //   ),
 
-              if (requestType != "3")
-                CommonWidget(
-                  child: TextFormField(
-                    controller: _dateController,
-                    style: TextStyle(
-                      fontSize: height * 0.02,
-                      color: Colors.black,
-                    ),
-                    decoration: InputDecoration(
-                        border: InputBorder.none,
-                        hintText: 'Service Date',
-                        hintStyle: TextStyle(
-                          color: Colors.grey.withOpacity(0.8),
-                          fontSize: Get.height * 0.018,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        suffixIcon: Icon(Icons.calendar_month_outlined)
-                      //  padding: EdgeInsets.all(12),
-                    ),
-                    readOnly: true,
-                    onTap: () async {
-                      // Pick the date when the user taps the field
-                      if (tellusissue != '1') {
-                        DateTime? pickedDate = await showDatePicker(
-                            context: context,
-                            initialDate: DateTime.now(),
-                            // .add(Duration(
-                            //     days:
-                            //         8
-                            //          )
-                            // ), // Default 8 days forward
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(Duration(days: 14))
-                        );
-
-                        if (pickedDate != null) {
-                          // If the user picks a date, format and update the controller text and validTillDate
-                          String formattedDate =
-                              "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}";
-                          setState(() {
-                            _dateController.text =
-                                formattedDate; // Update the date in the field
-                          });
-                        }
-                      }
-                    },
-                  ),
-                ),
-
               SizedBox(height: height * 0.015),
 
               Container(
@@ -991,8 +866,7 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
                             "customerId": widget.data['customerId'],
                                "equipmentId": widget.data['id'],
                             "service_type": requestType,
-                            "priority": selectedValue,
-                            "service_date": _dateController.text,
+                            "service_date": DateTime.now().toIso8601String(),
                             "remarks": _remarksController.text,
 
                             //new
@@ -1049,16 +923,12 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
                            errorText.value = "Need all the fields to place a service request";
                          }
 
-                         else if (requestType != '3' && _dateController.text.isEmpty) {
-                           error.value = true;
-                           errorText.value = "Required Service Date";
-                         }else {
+                         else {
                            final body = {
                              "customerId": widget.data['customerId'],
                              "equipmentId": widget.data['id'],
                              "service_type": requestType,
-                             "priority": selectedValue,
-                             "service_date": _dateController.text,
+                             "service_date": DateTime.now().toIso8601String(),
                              // "AMC": 0,
                              "remarks": _remarksController.text,
 
@@ -1126,6 +996,7 @@ class _AddAddressWidgetState extends State<ServiceRequestWidget> {
           ),
         ),
       ),
+    ),
     );
   }
 }

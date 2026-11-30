@@ -35,9 +35,8 @@ class GlobalController extends GetxController {
     fetchData();
   }
 
-  Future<void> fetchData() async {
-
-   await equipmentController.equipmentList();
+  Future<void> fetchData({bool showLoader = true}) async {
+   await equipmentController.equipmentList(showLoader: showLoader);
   }
 
 
@@ -68,10 +67,10 @@ class GlobalController extends GetxController {
       print(errorMessage.value);
     }
   }
-  Future<void> profileList () async {
+  Future<void> profileList({bool showLoader = true}) async {
     print('fetching 1 api');
     try {
-      isLoading2.value = true;
+      if (showLoader) isLoading2.value = true;
       final result = await qc.profileList();
       print(result);
       result.fold((failure) {
@@ -82,13 +81,12 @@ class GlobalController extends GetxController {
         print(errorMessage2.value);
       },
               (responseData) {
-
-              profile.value = responseData['data'];
-
-            print(
-                '***********Opportunity data successfully fetched in controller');
+            final data = responseData is Map ? responseData['data'] : null;
+            profile.value = data is Map
+                ? Map<String, dynamic>.from(data)
+                : <String, dynamic>{};
             errorMessage2.value = '';
-            isLoading.value = false;
+            isLoading2.value = false;
           }
       );
     } catch (e) {
@@ -97,31 +95,31 @@ class GlobalController extends GetxController {
       print(errorMessage2.value);
     }
   }
-  Future<void> addressList(BuildContext context) async {
-    print('fetching 1 api');
-    try {
-      isLoading1.value = true;
-      final result = await qc.addressList(context);
-      print(result);
-      result.fold((failure) {
-        isLoading1.value = false;
-        errorMessage1.value = 'Error: ${failure.message}';
-        print(errorMessage1.value);
-      },
-              (responseData) {
-            if (responseData['data'] is List) {
-              address.value = responseData['data'];
-            }
-            print(
-                '***********Opportunity data successfully fetched in controller');
-            errorMessage1.value = '';
-            isLoading1.value = false;
-          }
-      );
-    } catch (e) {
-      isLoading1.value = false;
-      errorMessage1.value = 'An error occurred: ${e.toString()};';
-      print(errorMessage1.value);
-    }
-  }
+  // Future<void> addressList(BuildContext context) async {
+  //   print('fetching 1 api');
+  //   try {
+  //     isLoading1.value = true;
+  //     final result = await qc.addressList(context);
+  //     print(result);
+  //     result.fold((failure) {
+  //       isLoading1.value = false;
+  //       errorMessage1.value = 'Error: ${failure.message}';
+  //       print(errorMessage1.value);
+  //     },
+  //             (responseData) {
+  //           if (responseData['data'] is List) {
+  //             address.value = responseData['data'];
+  //           }
+  //           print(
+  //               '***********Opportunity data successfully fetched in controller');
+  //           errorMessage1.value = '';
+  //           isLoading1.value = false;
+  //         }
+  //     );
+  //   } catch (e) {
+  //     isLoading1.value = false;
+  //     errorMessage1.value = 'An error occurred: ${e.toString()};';
+  //     print(errorMessage1.value);
+  //   }
+  // }
 }

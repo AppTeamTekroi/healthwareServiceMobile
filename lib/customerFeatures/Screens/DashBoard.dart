@@ -6,7 +6,6 @@ import 'package:healthware/customerFeatures/Screens/ContactScreen.dart';
 import 'package:healthware/customerFeatures/Screens/TrainingScreen.dart';
 import 'package:healthware/ui/widgets/CommonWidget.dart';
 
-import '../../ui/CommonBackground.dart';
 import '../../ui/assets/app_assets.dart';
 import '../../ui/color/appColor.dart';
 import '../../ui/headers.dart';
@@ -120,10 +119,16 @@ class _EquipmentScreenState extends State<Dashboard> {
     final h = MediaQuery.of(context).size.height;
     final w = MediaQuery.of(context).size.width;
     return Scaffold(
-      body: CommonBackground(
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Column(
+      backgroundColor: Colors.transparent,
+      body: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: () => gc.fetchData(showLoader: false),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.all(8.0),
+            child: Column(
             children: [
               SizedBox(height: h*0.019,),
               CommonHeader(Colors.white),
@@ -245,15 +250,7 @@ class _EquipmentScreenState extends State<Dashboard> {
                     },
                     child: Container(
                         height: 150,
-
-                        decoration: BoxDecoration(
-                          borderRadius:
-                          BorderRadius.circular(15),
-                          // border: Border.all(width: 1),
-                          // color: Colors.white
-                          //   color: Colors.white30, // frosted effect
-
-                        ),
+                        decoration: CommonStyles.listingPanel(),
                         child: Column(
                           mainAxisAlignment:
                           MainAxisAlignment.center,
@@ -294,11 +291,11 @@ class _EquipmentScreenState extends State<Dashboard> {
           ),
         ),
       ),
-
     );
   }
   void showBottomSheetWidget(BuildContext context, Widget childWidget) {
     showModalBottomSheet(
+      useSafeArea: true,
       isScrollControlled: true,
       context: context,
       builder: (context) => Padding(

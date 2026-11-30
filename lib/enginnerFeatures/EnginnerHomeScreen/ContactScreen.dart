@@ -40,7 +40,7 @@ class _ContactscreenState extends State<EngContactScreen> {
     }
 
     return Scaffold(
-        body: CommonBackground(
+        body: CommonBackground(withImage: false,
       // padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Padding(
         padding: const EdgeInsets.all(8.0),

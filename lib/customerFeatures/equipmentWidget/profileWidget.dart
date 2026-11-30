@@ -9,8 +9,16 @@ import '../../ui/widgets/CommonWidget.dart';
 import '../controller/equipment_controller.dart';
 
 class ProfileWidget extends StatefulWidget {
+  final String? name;
+  final String? email;
+  final String? mobile;
 
-  const ProfileWidget({super.key, });
+  const ProfileWidget({
+    super.key,
+    this.name,
+    this.email,
+    this.mobile,
+  });
 
   @override
   State<ProfileWidget> createState() => _AddAddressWidgetState();
@@ -22,6 +30,19 @@ class _AddAddressWidgetState extends State<ProfileWidget> {
   final TextEditingController _emailController = TextEditingController();
 
 
+
+  @override
+  void initState() {
+    super.initState();
+    final name = widget.name;
+    final email = widget.email;
+    if (name != null && name != '--') {
+      _nameController.text = name;
+    }
+    if (email != null && email != '--') {
+      _emailController.text = email;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +174,11 @@ class _AddAddressWidgetState extends State<ProfileWidget> {
                   Border.all(color: Colors.grey),
                 ),
                 child: IntlPhoneField(
+                  initialValue: (widget.mobile != null &&
+                          widget.mobile != '--' &&
+                          widget.mobile!.isNotEmpty)
+                      ? widget.mobile
+                      : null,
                   onCountryChanged: (val) {
                     // cc.dial_code.value = val.dialCode;
                   },

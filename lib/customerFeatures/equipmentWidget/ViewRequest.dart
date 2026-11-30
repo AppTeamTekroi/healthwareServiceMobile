@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/API/URLConst.dart';
 import '../../ui/Buttons/button.dart';
 import '../../ui/ResponseDialogBox.dart';
 import '../../ui/color/appColor.dart';
@@ -64,6 +65,7 @@ class _ViewRequestState extends State<ViewRequest> {
     await serviceController.fetchServiceActions(context, serviceId);
     if (!mounted) return;
     showModalBottomSheet(
+      useSafeArea: true,
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -73,12 +75,13 @@ class _ViewRequestState extends State<ViewRequest> {
     );
   }
   Future<void> _openPdf(String? url) async {
-    if (url == null || url.trim().isEmpty) {
+    final resolved = URLConst.resolvePublicUrl(url);
+    if (resolved.isEmpty) {
       CommonStyles.showSnackbar(status: false, message: 'PDF not available');
       return;
     }
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null) {
+    final uri = Uri.tryParse(resolved);
+    if (uri == null || !uri.hasScheme) {
       CommonStyles.showSnackbar(status: false, message: 'Invalid PDF link');
       return;
     }
@@ -136,7 +139,9 @@ class _ViewRequestState extends State<ViewRequest> {
         children: [
           if (hasService)
             _pdfButton(
-              label: 'View Service Report',
+              label: (int.tryParse('${widget.data['service_type']}') ?? 0) == 2
+                  ? 'View PMS Report'
+                  : 'View Service Report',
               icon: Icons.description_outlined,
               onTap: () => _openPdf(servicePdf),
             ),

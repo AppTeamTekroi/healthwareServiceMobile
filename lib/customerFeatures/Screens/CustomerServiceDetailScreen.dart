@@ -4,15 +4,23 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/API/URLConst.dart';
 import '../../ui/color/appColor.dart';
 import '../../ui/commonStatus.dart';
-import '../../ui/widgets/ServiceTicketCard.dart';
+import '../../ui/hw_safe.dart';
+import '../../ui/loading.dart';
+import '../../ui/widgets/CommonWidget.dart';
+import '../../ui/widgets/FseStatusTimeline.dart';
+import '../../ui/widgets/PmsChecklistPanel.dart';
+import '../../ui/widgets/ServiceDetailChrome.dart';
+import '../../ui/widgets/service_reopen_parent.dart';
 import '../controller/service_controller.dart';
+import '../equipmentWidget/feedback.dart';
 
-const _kSurface = Color(0xFFF8F9FB);
+const _kSurface = Color(0xFFF3F5F6);
 const _kCardBorder = Color(0xFFE2E8F0);
 const _kHairline = Color(0xFFF1F5F9);
-const _kRadius = 8.0;
+const _kRadius = 14.0;
 
 class CustomerServiceDetailScreen extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -34,37 +42,257 @@ class _CustomerServiceDetailScreenState
       ? data['service_status'] as int
       : int.tryParse('${data['service_status']}') ?? 0;
 
+  int? get _serviceId {
+    final rawId = data['serviceRequestId'] ?? data['id'];
+    if (rawId is int) return rawId;
+    return int.tryParse('${rawId ?? ''}');
+  }
+
+  void _openFeedbackForm() {
+    final sid = _serviceId;
+    if (sid == null) return;
+    final payload = Map<String, dynamic>.from(data);
+    payload['serviceRequestId'] = sid;
+    showModalBottomSheet(
+      useSafeArea: true,
+      isScrollControlled: true,
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: FeedbackSurvey(data: payload),
+      ),
+    ).then((_) async {
+      if (!mounted || _status != 9) return;
+      await serviceController.getfeedback(context, sid);
+    });
+  }
+
+  String _ynLabel(dynamic v) {
+    final s = (v ?? '').toString().trim().toUpperCase();
+    if (s == 'Y' || s == 'YES' || s == '1') return 'Yes';
+    if (s == 'N' || s == 'NO' || s == '0') return 'No';
+    if (s.isEmpty) return '--';
+    return v.toString();
+  }
+
   int get _serviceType => (data['service_type'] is int)
       ? data['service_type'] as int
       : int.tryParse('${data['service_type']}') ?? 0;
 
+  bool get _canCancel => [0, 1, 2].contains(_status);
+  bool get _isReopen => ServiceReopenParent.isReopen(data);
+  bool get _canReopen => data['can_reopen'] == true;
+  int? get _parentServiceId => ServiceReopenParent.parentServiceId(data);
+  String get _serviceTypeLabel =>
+      _isReopen ? 'Reopen' : getServiceText(_serviceType);
+  String get _parentServiceCode => ServiceReopenParent.parentCode(data);
+
+  Future<void> _cancelService() async {
+    final sid = _serviceId;
+    if (sid == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel service request?'),
+        content: const Text(
+          'This service call is no longer required and will be cancelled.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('Yes, cancel', style: TextStyle(color: AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      LoadingOverlay.show('Cancelling request');
+      final response = await serviceController.cancelServiceRequest(context, {
+        'id': sid,
+        'reason': 'Cancelled by customer',
+      });
+      LoadingOverlay.hide();
+      if (!mounted) return;
+      CommonStyles.showSnackbar(
+        status: response['success'] == true,
+        message: response['message']?.toString() ??
+            (response['success'] == true
+                ? 'Service cancelled'
+                : 'Something went wrong'),
+      );
+      if (response['success'] == true) {
+        Get.back();
+        await serviceController.serviceList(context);
+      }
+    } catch (_) {
+      LoadingOverlay.hide();
+      if (mounted) {
+        CommonStyles.showSnackbar(
+            status: false, message: 'Something went wrong');
+      }
+    }
+  }
+
+  Future<void> _viewParentService() async {
+    await ServiceReopenParent.openParent(
+      context,
+      data: data,
+      controller: serviceController,
+      buildDetail: (parent) => CustomerServiceDetailScreen(data: parent),
+    );
+  }
+
+  Future<void> _reopenService() async {
+    final sid = _serviceId;
+    if (sid == null) return;
+
+    final remarksCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reopen service request?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This creates a new service request linked to the closed parent call.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: remarksCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'Reason for reopening (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child:
+                Text('Yes, reopen', style: TextStyle(color: AppColors.primary)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    LoadingOverlay.show('Reopening request');
+    final response = await serviceController.reopenServiceRequest(context, {
+      'service_id': sid,
+      'remarks': remarksCtrl.text.trim(),
+    });
+    LoadingOverlay.hide();
+    if (!mounted) return;
+
+    final success = response['success'] == true;
+    CommonStyles.showSnackbar(
+      status: success,
+      message: response['message']?.toString() ??
+          (success ? 'Service reopened' : 'Something went wrong'),
+    );
+    if (!success) return;
+
+    await serviceController.serviceList(context);
+    final newIdRaw = response['service_id'];
+    final newId = newIdRaw is int ? newIdRaw : int.tryParse('${newIdRaw ?? ''}');
+    if (newId == null) {
+      Get.back();
+      return;
+    }
+    if (!mounted) return;
+    final reopened = await serviceController.fetchServiceById(context, newId);
+    if (!mounted) return;
+    if (reopened != null) {
+      Get.off(() => CustomerServiceDetailScreen(data: reopened));
+    } else {
+      Get.back();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    serviceController.workFlow.value = [];
+    // Shared ServiceController.workFlow is observed by Obx on this screen.
+    // Clearing it here (or in dispose) notifies that Obx while Flutter is
+    // still building the new route (e.g. opening Parent service) and throws
+    // "setState()/markNeedsBuild() called during build".
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final rawId = data['serviceRequestId'] ?? data['id'];
-      final id = rawId is int ? rawId : int.tryParse('${rawId ?? ''}');
+      serviceController.workFlow.value = [];
+      final id = _serviceId;
       if (id == null) return;
       await serviceController.getWorkflow(context, id);
+      if (_serviceType == 2 && mounted) {
+        await serviceController.getChecklist(context, id);
+      }
       if (_status == 9 && mounted) {
         await serviceController.getfeedback(context, id);
       }
     });
   }
 
-  @override
-  void dispose() {
-    serviceController.workFlow.value = [];
-    super.dispose();
+  Future<void> _refreshDetail() async {
+    final id = _serviceId;
+    if (id == null) return;
+    await serviceController.serviceList(context, showLoader: false);
+    if (!mounted) return;
+    for (final item in serviceController.opplist) {
+      if (item is! Map) continue;
+      final sid = item['serviceRequestId'] ?? item['id'];
+      final parsed = sid is int ? sid : int.tryParse('$sid');
+      if (parsed != id) continue;
+      setState(() {
+        widget.data
+          ..clear()
+          ..addAll(Map<String, dynamic>.from(item));
+      });
+      break;
+    }
+    await serviceController.getWorkflow(context, id, showLoader: false);
+    if (_serviceType == 2 && mounted) {
+      await serviceController.getChecklist(context, id);
+    }
+    if (_status == 9 && mounted) {
+      await serviceController.getfeedback(context, id, showLoader: false);
+    }
   }
 
   Future<void> _openPdf(String? url) async {
-    if (url == null || url.trim().isEmpty) return;
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null) return;
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    final resolved = URLConst.resolvePublicUrl(url);
+    if (resolved.isEmpty) {
+      CommonStyles.showSnackbar(
+          status: false, message: 'Service report is not available yet');
+      return;
+    }
+    final uri = Uri.tryParse(resolved);
+    if (uri == null || !uri.hasScheme) {
+      CommonStyles.showSnackbar(status: false, message: 'Invalid report link');
+      return;
+    }
+    final launched =
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      CommonStyles.showSnackbar(status: false, message: 'Unable to open PDF');
+    }
   }
 
   @override
@@ -96,26 +324,103 @@ class _CustomerServiceDetailScreenState
         shape: const Border(
           bottom: BorderSide(color: _kCardBorder, width: 1),
         ),
+        actions: [
+          if (_isReopen && _parentServiceId != null)
+            TextButton(
+              onPressed: _viewParentService,
+              child: Text(
+                'Parent',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          if (_canCancel)
+            TextButton(
+              onPressed: _cancelService,
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.red.shade700,
+                ),
+              ),
+            ),
+        ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.zero,
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: _refreshDetail,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: EdgeInsets.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ticketSummary(equipment, code),
-              const SizedBox(height: 16),
+              // Padding(
+              //   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              //   child: Obx(() {
+              //     final list = serviceController.workFlow;
+              //     final Map<String, dynamic>? last = list.isEmpty
+              //         ? null
+              //         : Map<String, dynamic>.from(list.last as Map);
+              //     return FseStatusTimeline(
+              //       serviceStatus: _status,
+              //       workflow: last,
+              //     );
+              //   }),
+              // ),
+              // const SizedBox(height: 12),
               _section('SERVICE INFO', _serviceInfoCard()),
+              _phoneCloseReasonCard(),
               _equipmentCard(),
+              if (_serviceType == 2) ...[
+                const SizedBox(height: 20),
+                _pmsChecklistCard(),
+              ],
               const SizedBox(height: 20),
               _engineerBlock(),
               const SizedBox(height: 20),
               _workflowCard(),
               _feedbackCard(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    ServiceReopenParentBanner(
+                      data: data,
+                      onViewParent: _isReopen && _parentServiceId != null
+                          ? _viewParentService
+                          : null,
+                      showReopenHint: _canReopen,
+                    ),
+                    if (_canReopen)
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: _reopenService,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Reopen Service'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 120),
             ],
           ),
+        ),
         ),
       ),
       bottomNavigationBar: _bottomFooter(),
@@ -124,58 +429,14 @@ class _CustomerServiceDetailScreenState
 
   // ───────────── Header card ─────────────
   Widget _ticketSummary(String equipment, String code) {
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: _kHairline, width: 1)),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  equipment,
-                  style: GoogleFonts.inter(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.hwSlate900,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  code,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.hwSlate,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              StatusPill(status: _status),
-              const SizedBox(height: 6),
-              Text(
-                getServiceText(_serviceType),
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.pillBlueFg,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return ServiceDetailHeader(
+      equipment: equipment,
+      serviceCode: code,
+      status: _status,
+      typeLabel: _serviceTypeLabel,
+      isReopen: _isReopen,
+      metaLine:
+          '${data['request_by'] ?? '--'}  ·  ${data['service_date'] ?? data['createdAt'] ?? '--'}',
     );
   }
 
@@ -225,7 +486,6 @@ class _CustomerServiceDetailScreenState
 
   // ───────────── Service Info ─────────────
   Widget _serviceInfoCard() {
-    final priority = '${data['priority'] ?? '--'}';
     final remarks = '${data['remarks'] ?? '--'}';
     final bookText = data['book_type'] == '1'
         ? 'Breakdown'
@@ -237,14 +497,21 @@ class _CustomerServiceDetailScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_isReopen) ...[
+            _kv('Request Type', 'Reopen',
+                valueColor: AppColors.pillAmberFg, valueBold: true),
+            if (_parentServiceId != null)
+              ServiceParentLinkRow(
+                parentCode: _parentServiceCode,
+                onTap: _viewParentService,
+              ),
+            const SizedBox(height: 4),
+          ],
           if (_serviceType != 3)
             _kv('Service Date', '${data['service_date'] ?? '--'}'),
           if (_serviceType == 1) _kv('Book For', bookText),
           if (_serviceType == 1 && data['book_field'] != null)
             _bullet('${data['book_field']}'),
-          if (data['priority'] != null)
-            _kv('Priority', priority,
-                valueColor: AppColors.primary, valueBold: true),
           if (data['fault_category'] != null)
             _kv('Fault Category', '${data['fault_category']}'),
           _kv('Requested On', '${data['createdAt'] ?? '--'}'),
@@ -282,6 +549,42 @@ class _CustomerServiceDetailScreenState
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  String get _phoneCloseReason =>
+      '${data['phone_close_reason'] ?? ''}'.trim();
+
+  Widget _phoneCloseReasonCard() {
+    final reason = _phoneCloseReason;
+    if (reason.isEmpty || _status != 9) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: _card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Resolved on phone',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.hwSlate900,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              reason,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.hwSlate900,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -331,18 +634,32 @@ class _CustomerServiceDetailScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _kv('Equipment Name', equipmentName),
+                _kv('Equipment', equipmentName),
+                _kv('Equipment type', '${data['equipment_principle'] ?? data['principal'] ?? '--'}'),
                 _kv('Model', '${data['model'] ?? '--'}'),
                 _kv('Serial No', '${data['serial_no'] ?? '--'}'),
                 _kv('Installation Date',
                     '${data['Date_of_installation'] ?? '--'}'),
                 _kv('Region', '${data['Region'] ?? '--'}'),
                 _kv('Warranty Expiry',
-                    '${data['expiry_of_warranty'] ?? '--'}'),
-                _kv('Contract Type',
-                    '${data['type_of_contract'] ?? '--'}'.toUpperCase()),
-                _kv('Contract End Date',
-                    '${data['contract_end_date'] ?? '--'}'),
+                    _coverageValue(data, [
+                      'warranty_expiry',
+                      'expiry_of_warranty',
+                      'contract.warranty_expiry',
+                    ])),
+                _kv(
+                    'Contract Type',
+                    _coverageValue(data, [
+                      'type_of_contract',
+                      'contract.ContractType',
+                    ]).toUpperCase()),
+                _kv(
+                    'Contract End Date',
+                    _coverageValue(data, [
+                      'contract_end_date',
+                      'contract.EndDate',
+                    ])),
+                _kv('Request type', spareRequestTypeLabel(data)),
               ],
             ),
           ),
@@ -369,6 +686,42 @@ class _CustomerServiceDetailScreenState
         ),
       ),
     );
+  }
+
+  Widget _pmsChecklistCard() {
+    return Obx(() {
+      final items = serviceController.checklist
+          .whereType<Map>()
+          .map((raw) => Map<String, dynamic>.from(raw))
+          .toList();
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 10),
+              child: Text(
+                'PMS CHECKLIST',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.hwSlate900,
+                ),
+              ),
+            ),
+            _card(
+              child: PmsChecklistPanel(
+                templateName: serviceController.checklistName.value,
+                loading: serviceController.checklistLoading.value,
+                items: items,
+                showCompletion: true,
+              ),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   // ───────────── Engineer block (read-only for customer) ─────────────
@@ -639,45 +992,125 @@ class _CustomerServiceDetailScreenState
     );
   }
 
-  // ───────────── Feedback (closed only) ─────────────
+  // ───────────── Feedback (closed: form or submitted Q&A) ─────────────
   Widget _feedbackCard() {
     if (_status != 9) return const SizedBox.shrink();
+
     return Obx(() {
-      if (serviceController.feedback.isEmpty) return const SizedBox.shrink();
+      if (serviceController.feedbackLoading.value) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+          child: _card(
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Loading feedback…',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.hwSlate,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final list = serviceController.feedback;
+      if (list.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+          child: _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Service Feedback',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.hwSlate900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Share your rating and answer a few questions about this service.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.hwSlate,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton.icon(
+                    onPressed: _openFeedbackForm,
+                    icon: const Icon(Icons.rate_review_outlined, size: 18),
+                    label: const Text('Give Feedback'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
         child: _card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Feedback',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.hwSlate900,
-                ),
-              ),
-              const SizedBox(height: 10),
-              for (final fb in serviceController.feedback) ...[
-                Row(
-                  children: [
-                    Text(
-                      'Rating',
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Service Feedback',
                       style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.hwSlate,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.hwSlate900,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                  ),
+                  Icon(Icons.check_circle_outline,
+                      size: 18, color: Colors.green.shade600),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (final fb in list) ...[
+                _feedbackAnswerRow(
+                  'Overall satisfaction (1–10)',
+                  '${fb['service_rating'] ?? '--'} / 10',
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
                     RatingStars(
-                      value: double.tryParse(
-                              fb['service_rating']?.toString() ?? '0') ??
-                          0,
-                      starBuilder: (i, c) => Icon(Icons.star, color: c, size: 18),
+                      value: (double.tryParse(
+                                  fb['service_rating']?.toString() ?? '0') ??
+                              0) /
+                          2,
+                      starBuilder: (i, c) =>
+                          Icon(Icons.star, color: c, size: 16),
                       starCount: 5,
-                      starSize: 18,
+                      starSize: 16,
                       maxValue: 5,
                       starSpacing: 0,
                       maxValueVisibility: false,
@@ -687,16 +1120,23 @@ class _CustomerServiceDetailScreenState
                     ),
                   ],
                 ),
-                if (fb['suggestions'] != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '${fb['suggestions']}',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: AppColors.hwSlate900,
-                      ),
-                    ),
+                const SizedBox(height: 10),
+                _feedbackAnswerRow(
+                  'Was the cause of equipment failure adequately explained?',
+                  _ynLabel(fb['explained_properly']),
+                ),
+                _feedbackAnswerRow(
+                  'Same engineer for future service (1–5)',
+                  '${fb['same_engineer_acceptance'] ?? '--'} / 5',
+                ),
+                _feedbackAnswerRow(
+                  'Impact on patient care addressed?',
+                  _ynLabel(fb['impact_on_patient_care']),
+                ),
+                if ((fb['suggestions'] ?? '').toString().trim().isNotEmpty)
+                  _feedbackAnswerRow(
+                    'Suggestions',
+                    fb['suggestions']?.toString() ?? '',
                   ),
               ],
             ],
@@ -704,6 +1144,35 @@ class _CustomerServiceDetailScreenState
         ),
       );
     });
+  }
+
+  Widget _feedbackAnswerRow(String question, String answer) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question,
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.hwSlate,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            answer,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: AppColors.hwSlate900,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ───────────── Footer (PDFs + Attachment) ─────────────
@@ -731,9 +1200,9 @@ class _CustomerServiceDetailScreenState
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-      child: SafeArea(
-        top: false,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      child: HwSafeBottom(
+        extra: 6,
         child: Row(
           children: [
             if (hasImage)
@@ -753,7 +1222,7 @@ class _CustomerServiceDetailScreenState
               Expanded(
                 child: _footerButton(
                   icon: Icons.picture_as_pdf_outlined,
-                  label: 'Service Report',
+                  label: _serviceType == 2 ? 'PMS Report' : 'Service Report',
                   bg: AppColors.pillGreenBg,
                   fg: AppColors.pillGreenFg,
                   border: AppColors.pillGreenFg.withOpacity(0.25),
@@ -824,6 +1293,23 @@ class _CustomerServiceDetailScreenState
   }
 
   // ───────────── Shared primitives ─────────────
+  String _coverageValue(Map data, List<String> keys) {
+    Map<String, dynamic>? ctr;
+    final raw = data['contract'];
+    if (raw is Map) ctr = Map<String, dynamic>.from(raw);
+    for (final k in keys) {
+      dynamic v;
+      if (k.startsWith('contract.')) {
+        v = ctr?[k.substring(9)];
+      } else {
+        v = data[k];
+      }
+      final s = '${v ?? ''}'.trim();
+      if (s.isNotEmpty && s != 'null' && s.toUpperCase() != 'NA') return s;
+    }
+    return '--';
+  }
+
   Widget _kv(String label, String value,
       {Color? valueColor, bool valueBold = false}) {
     return Padding(

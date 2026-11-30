@@ -5,7 +5,7 @@ class LoginHelper {
     final prefs = await SharedPreferences.getInstance();
 
     String? storedName = prefs.getString('name');
-    int? role = prefs.getInt('role');
+    int? role = prefs.getInt('role') ?? prefs.getInt('loginType');
     int? id = prefs.getInt('userId');
 
     return {

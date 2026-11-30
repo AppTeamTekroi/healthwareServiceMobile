@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:healthware/ui/widgets/richtext.dart';
 
 import '../../ui/color/appColor.dart';
+import '../../ui/hw_safe.dart';
 import '../../ui/commonStatus.dart';
 import '../../ui/widgets/CommonWidget.dart';
 import '../../ui/widgets/enginnerRichtext.dart';
@@ -114,7 +115,8 @@ class _ServiceHistoryWidgetState extends State<ServiceHistoryWidget> {
         .of(context)
         .size
         .height;
-    return Container(
+    return HwSafeBottom(
+      child: Container(
       width: width,
       height: height * 0.7,
       decoration: const BoxDecoration(
@@ -126,8 +128,17 @@ class _ServiceHistoryWidgetState extends State<ServiceHistoryWidget> {
       ),
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20.0),
-          child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
+          child: RefreshIndicator(
+            color: AppColors.primary,
+            onRefresh: () => equipmentController.Opportunitydetails(
+              context,
+              widget.customerId,
+              showLoader: false,
+            ),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -344,7 +355,8 @@ class _ServiceHistoryWidgetState extends State<ServiceHistoryWidget> {
    ] )
     )
     )
-
+    )
+    ),
     );
     }
 }

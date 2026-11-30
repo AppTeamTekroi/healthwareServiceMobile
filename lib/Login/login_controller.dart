@@ -43,7 +43,7 @@ class LoginController extends GetxController {
 
     final prefs = await SharedPreferences.getInstance();
     isLogin.value = prefs.getBool('isLogin') ?? false;
-    token = prefs.getString("access_token") ?? '';
+    token = prefs.getString("token") ?? prefs.getString("access_token") ?? '';
     loginType = prefs.getInt("loginType") ?? 0;
 
     print("token in pref $token");
@@ -119,12 +119,16 @@ class LoginController extends GetxController {
             (res) => responseData = res,
       );
 
-      if (responseData != null ) {
+      if (responseData is Map && responseData['status'] == true) {
         isLogin.value = true;
-        saveLoginState();
+        token = '${responseData['access_token'] ?? ''}';
+        loginType = responseData['role'] ?? loginType;
+        userId = int.tryParse('${responseData['id'] ?? 0}') ?? 0;
+        Name = '${responseData['name'] ?? ''}';
+        await saveLoginState(role: int.tryParse('${responseData['role'] ?? ''}'));
       } else {
         isLogin.value = false;
-        saveLoginState();
+        await saveLoginState();
       }
 
       return responseData;
@@ -167,16 +171,23 @@ class LoginController extends GetxController {
     }
   }
 
-  Future<void> saveLoginState() async {
+  Future<void> saveLoginState({int? role}) async {
     final prefs = await SharedPreferences.getInstance();
-    prefs.setBool('isLogin', isLogin.value);
+    await prefs.setBool('isLogin', isLogin.value);
 
-    if (isLogin.value) {
-      prefs.setString('token', token);
-      prefs.setInt('loginType', loginType ?? 1);  // ✅ Save `loginType`
-    } else {
-      prefs.remove('token');
-      prefs.remove('loginType');  // ✅ Remove on logout
+    if (isLogin.value && token.isNotEmpty) {
+      await prefs.setString('token', token);
+      await prefs.setInt('loginType', loginType ?? 1);
+      if (userId > 0) {
+        await prefs.setInt('userId', userId);
+      }
+      if (role != null && role > 0) {
+        await prefs.setInt('role', role);
+      }
+    } else if (!isLogin.value) {
+      await prefs.remove('token');
+      await prefs.remove('loginType');
+      await prefs.remove('role');
     }
   }
 

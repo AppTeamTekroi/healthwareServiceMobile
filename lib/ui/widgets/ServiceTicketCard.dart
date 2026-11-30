@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../color/appColor.dart';
 import '../commonStatus.dart';
+import 'service_reopen_parent.dart';
 
 class StatusPill extends StatelessWidget {
   final int status;
@@ -11,7 +12,7 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = getStatusText(status,"Assigned");
+    final label = getStatusText(status, "Assigned");
     final palette = _palette(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -41,8 +42,10 @@ class StatusPill extends StatelessWidget {
       case 2:
       case 7:
         return (AppColors.pillBlueBg, AppColors.pillBlueFg);
+      case 3:
       case 6:
       case 8:
+      case 12:
         return (AppColors.pillRedBg, AppColors.pillRedFg);
       default:
         return (AppColors.pillAmberBg, AppColors.pillAmberFg);
@@ -53,34 +56,37 @@ class StatusPill extends StatelessWidget {
 class ServiceTicketCard extends StatelessWidget {
   final Map<String, dynamic> data;
   final VoidCallback? onViewDetails;
+  final VoidCallback? onViewParent;
   final VoidCallback? onMilestone;
   final VoidCallback? onEngineers;
   final VoidCallback? onAction;
   final String actionLabel;
   final String footerText;
+  final Widget? bottomBar;
 
   const ServiceTicketCard({
     super.key,
     required this.data,
     this.onViewDetails,
+    this.onViewParent,
     this.onMilestone,
     this.onEngineers,
     this.onAction,
     this.actionLabel = 'SERVICE',
     this.footerText = '',
+    this.bottomBar,
   });
 
   @override
   Widget build(BuildContext context) {
-    final status = (data['service_status'] ?? 0) is int
-        ? data['service_status'] as int
-        : int.tryParse('${data['service_status']}') ?? 0;
+    final status = displayServiceStatus(data);
     final equipment = (data['equipment_name'] ?? '--').toString();
     final serviceCode = (data['service_no_prefix'] ?? '--').toString();
     final serviceDate = (data['service_date'] ?? '--').toString();
     final requestedBy = (data['request_by'] ?? '--').toString();
     final contact = (data['request_mobile'] ?? '--').toString();
     final issue = (data['remarks'] ?? '').toString();
+    final isReopen = ServiceReopenParent.isReopen(data);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -143,6 +149,15 @@ class ServiceTicketCard extends StatelessWidget {
                     StatusPill(status: status),
 
                     Spacer(),
+                    if (onViewParent != null) ...[
+                      _CardIconButton(
+                        icon: Icons.call_split_outlined,
+                        tooltip: 'View Parent Service',
+                        color: AppColors.pillAmberFg,
+                        onTap: onViewParent!,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     if (onViewDetails != null)
                       _CardIconButton(
                         icon: Icons.remove_red_eye_outlined,
@@ -163,14 +178,45 @@ class ServiceTicketCard extends StatelessWidget {
                       const SizedBox(width: 6),
                       _CardIconButton(
                         icon: Icons.engineering_outlined,
-                        tooltip: 'Engineers',
+                        tooltip: 'Assign engineers',
                         color: AppColors.pillGreenFg,
                         onTap: onEngineers!,
+                      ),
+                    ],
+                    if (onAction != null) ...[
+                      const SizedBox(width: 6),
+                      _CardIconButton(
+                        icon: Icons.build_circle_outlined,
+                        tooltip: actionLabel,
+                        color: AppColors.pillAmberFg,
+                        onTap: onAction!,
                       ),
                     ],
                   ],
                 ),
                 const SizedBox(height: 8),
+                if (isReopen)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.pillAmberBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        ServiceReopenParent.parentCode(data).isEmpty
+                            ? 'Reopen call'
+                            : 'Reopen from ${ServiceReopenParent.parentCode(data)}',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.pillAmberFg,
+                        ),
+                      ),
+                    ),
+                  ),
                 Row(
                   children: [
                     Expanded(
@@ -260,6 +306,7 @@ class ServiceTicketCard extends StatelessWidget {
               ],
             ),
           ),
+          if (bottomBar != null) bottomBar!,
           // Container(
           //   color: AppColors.primary,
           //   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

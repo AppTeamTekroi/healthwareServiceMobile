@@ -1,16 +1,12 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:healthware/customerFeatures/controller/global_controller.dart';
-
-import '../../ui/Buttons/button.dart';
-import '../../ui/CommonBackground.dart';
-import '../../ui/assets/app_assets.dart';
-import '../../ui/widgets/CommonWidget.dart';
-import '../equipmentWidget/profileWidget.dart';
 import 'package:get/get.dart';
 
+import '../../ui/assets/app_assets.dart';
+import '../../ui/color/appColor.dart';
+import '../../ui/widgets/CommonWidget.dart';
+import '../equipmentWidget/profileWidget.dart';
 
 class Profile extends StatefulWidget {
   const Profile({super.key});
@@ -20,170 +16,219 @@ class Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<Profile> {
+  final GlobalController gc = Get.find<GlobalController>();
 
-  GlobalController gc = Get.find<GlobalController>();
+  String _v(dynamic x) {
+    if (x == null) return '--';
+    final s = '$x'.trim();
+    return s.isEmpty || s == 'null' ? '--' : s;
+  }
 
+  Future<void> _openEdit() async {
+    final data = Map<String, dynamic>.from(gc.profile);
+    await showModalBottomSheet<void>(
+      useSafeArea: true,
+      isScrollControlled: true,
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: ProfileWidget(
+          name: _v(data['name']),
+          email: _v(data['email']),
+          mobile: _v(data['mobile']),
+        ),
+      ),
+    );
+    if (mounted) {
+      await gc.profileList(showLoader: false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery
-        .of(context)
-        .size
-        .height;
-    final w = MediaQuery
-        .of(context)
-        .size
-        .width;
-
     return Scaffold(
-      body: CommonBackground(
-        // padding: const EdgeInsets.symmetric(horizontal: 16.0),
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: SingleChildScrollView(
-            child: Obx(() {
-              // if (gc.isLoading2.value) {
-              //   return Center(child: CircularProgressIndicator());
-              // }
-              // if (gc.profile.isEmpty || gc.errorMessage2.isNotEmpty) {
-              //   return Center(
-              //     child: Text(gc.errorMessage2.isNotEmpty
-              //         ? 'Error: ${gc.errorMessage2.value}'
-              //         : 'Something Went Wrong'),
-              //   );
-              // }
+      backgroundColor: Colors.transparent,
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () => gc.profileList(showLoader: false),
+        child: Obx(() {
+          if (gc.isLoading2.value && gc.profile.isEmpty) {
+            return CommonStyles.shimmerWidget();
+          }
+          if (gc.errorMessage2.isNotEmpty && gc.profile.isEmpty) {
+            return CommonStyles.listingEmpty(gc.errorMessage2.value);
+          }
 
-              var profileData = gc
-                  .profile; // ✅ Store profile data for easier access
+          final p = gc.profile;
+          final name = _v(p['name']);
+          final hasManager = _v(p['zone_manager_name']) != '--';
 
-              return Padding(
-                padding: const EdgeInsets.all(4.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // SizedBox(height: h * 0.019),
-                    // Row(
-                    //   mainAxisAlignment: MainAxisAlignment.start,
-                    //   children: [
-                    //     CircleAvatar(
-                    //       radius: 25,
-                    //       backgroundColor: Colors.white,
-                    //       child: Image.asset(AppImagePaths.kims, fit: BoxFit.cover),
-                    //     ),
-                    //     SizedBox(width: w * 0.02),
-                    //     Column(
-                    //       crossAxisAlignment: CrossAxisAlignment.start,
-                    //       children: [
-                    //         Text(
-                    //           profileData['name']?.trim() ?? 'No Name',
-                    //           style: GoogleFonts.roboto(
-                    //               fontSize: 18, fontWeight: FontWeight.w700,color: Colors.white),
-                    //         ),
-                    //         Text(
-                    //           "Hello, Welcome back to your account.",
-                    //           style: TextStyle(
-                    //               fontSize: 13, color: Colors.white),
-                    //         ),
-                    //       ],
-                    //     ),
-                    //   ],
-                    // ),
-                    // SizedBox(height: h * 0.012),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(''),
-                        // Text("Profile", style: GoogleFonts.roboto(
-                        //     fontWeight: FontWeight.bold, fontSize: 16,color: Colors.white)),
-                        GestureDetector(
-                          onTap: () =>
-                              showModalBottomSheet(
-                                isScrollControlled: true,
-                                context: context,
-                                builder: (context) =>
-                                    Padding(
-                                      padding: EdgeInsets.only(
-                                          bottom: MediaQuery
-                                              .of(context)
-                                              .viewInsets
-                                              .bottom),
-                                      child: ProfileWidget(),
-                                    ),
-                              ),
-                          child: Icon(Icons.edit, color: Colors.white,
-                              size: 27),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: h * 0.01),
-                    _profileRow("NAME", profileData['name']),
-                    _profileRow("PHONE", profileData['mobile']),
-                    _profileRow("EMAIL", profileData['email'] ?? 'Not Provided'),
-
-                    _profileRow("HOSPITAL", profileData['hospital_name']),
-                    _profileRow("BRANCH", profileData['branch']),
-                    _profileRow("ADDRESS", profileData['address']),
-                    _profileRow("CITY", profileData['city']),
-                    SizedBox(height: h * 0.08),
-                    // Center(
-                    //   child: Container(
-                    //     height: h * 0.35,
-                    //     width: w * 0.72,
-                    //     child: Image.asset(AppImagePaths.loginScreenLogo1),
-                    //   ),
-                    // ),
+          return SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _header(name),
+                const SizedBox(height: 16),
+                _sectionCard(
+                  title: 'Account',
+                  rows: [
+                    ('Name', name),
+                    ('Role', _v(p['job_title'])),
+                    ('BP Code', _v(p['party_code'])),
+                    ('Phone', _v(p['mobile'])),
+                    ('Email', _v(p['email'])),
+                    ('Address', _v(p['location'])),
+                    ('Region', _v(p['region'])),
                   ],
                 ),
-              );
-            }),
-          ),
-        ),
+                if (hasManager) ...[
+                  const SizedBox(height: 12),
+                  _sectionCard(
+                    title: 'Your manager',
+                    rows: [
+                      ('Name', _v(p['zone_manager_name'])),
+                      ('Phone', _v(p['zone_manager_mobile'])),
+                      ('Email', _v(p['zone_manager_email'])),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _sectionCard(
+                  title: 'Healthware',
+                  rows: const [
+                    (
+                      'Address',
+                      '4th Floor, Serene Towers, Road No. 10, Banjara Hills, Hyderabad 500034'
+                    ),
+                    ('Phone', '+91 40-2331-8224'),
+                    ('Email', 'info@healthwareindia.com'),
+                    ('Website', 'www.healthwareindia.com'),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
       ),
     );
   }
 
-  Widget _profileRow(String label, String? value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 25),
+  Widget _header(String name) {
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 26,
+          backgroundColor: Colors.white,
+          child: ClipOval(
+            child: Image.asset(
+              AppImagePaths.kims,
+              fit: BoxFit.cover,
+              width: 52,
+              height: 52,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name == '--' ? 'Profile' : name,
+                style: GoogleFonts.roboto(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                'Hello, welcome back to your account.',
+                style: GoogleFonts.roboto(
+                  fontSize: 13,
+                  color: Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ),
+        GestureDetector(
+          onTap: _openEdit,
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: CommonStyles.listingPanel(border: Colors.white70),
+            child: const Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionCard({
+    required String title,
+    required List<(String, String)> rows,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: CommonStyles.listingPanel(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            label,
+            title,
             style: GoogleFonts.roboto(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
           ),
-          const SizedBox(height: 5),
-    // ClipRRect(
-    // borderRadius: BorderRadius.circular(12),
-    // child: BackdropFilter(
-    // filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8), // blur intensity
-    // child:
-          Container(
-           // height: 90,
-                decoration: BoxDecoration(
-                  color: Colors.black12, // frosted effect
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white, width: 1),
-                ),
-                child: TextFormField(
-                  initialValue: value ?? "N/A",
-                  readOnly: true,
-                  style: GoogleFonts.roboto(color: Colors.white,fontSize: 14,fontWeight: FontWeight.w400),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(
-                        vertical: 10, horizontal: 12),
-                  ),
-                ),
-
-          ),
+          const SizedBox(height: 8),
+          ...rows.map((row) => _detailRow(row.$1, row.$2)),
         ],
       ),
     );
   }
 
+  Widget _detailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
+              style: GoogleFonts.roboto(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: Colors.white70,
+              ),
+            ),
+          ),
+          Text(
+            ':',
+            style: GoogleFonts.roboto(fontSize: 12, color: Colors.white54),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              value,
+              style: GoogleFonts.roboto(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

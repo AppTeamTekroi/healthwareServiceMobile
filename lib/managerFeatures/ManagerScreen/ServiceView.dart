@@ -42,7 +42,7 @@ class _ServiceviewState extends State<Serviceview> {
       appBar: AppBar(title: const Text('Service Actions',style: TextStyle(fontSize: 15),)),
       body:
 
-        CommonBackground(
+        CommonBackground(withImage: false,
         //  padding: const EdgeInsets.symmetric(horizontal: 16.0),
         child: Padding(
         padding: const EdgeInsets.all(8.0),

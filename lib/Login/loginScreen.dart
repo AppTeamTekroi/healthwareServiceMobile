@@ -16,6 +16,7 @@ import '../managerFeatures/managerNavBar.dart';
 import '../ui/CommonBackground.dart';
 import '../ui/assets/app_assets.dart';
 import '../ui/loading.dart';
+import 'guest_qr_request_screen.dart';
 import 'login_controller.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -276,6 +277,47 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ],
                                   ),
                                 ),
+                                SizedBox(height: height * 0.03),
+                                Text(
+                                  '— or —',
+                                  style: GoogleFonts.roboto(
+                                    fontSize: 13,
+                                    color: AppColors.text,
+                                  ),
+                                ),
+                                SizedBox(height: height * 0.015),
+                                Center(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const GuestQrRequestScreen(),
+                                        ),
+                                      );
+                                    },
+                                    icon: Icon(Icons.qr_code_scanner,
+                                        color: AppColors.primary),
+                                    label: Text(
+                                      'Raise request via equipment QR',
+                                      style: GoogleFonts.roboto(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(
+                                          color: AppColors.primary),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(25),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 18, vertical: 12),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -469,19 +511,26 @@ class _LoginScreenState extends State<LoginScreen> {
                                               final SharedPreferences _prefs =
                                                   await SharedPreferences
                                                       .getInstance();
-                                              _prefs.setString('token',
+                                              await _prefs.setString('token',
                                                   loginController.token);
-                                              _prefs.setInt('loginType',
+                                              await _prefs.setInt('loginType',
                                                   loginController.loginType);
-                                              _prefs.setInt('userId',
+                                              await _prefs.setInt('userId',
                                                   loginController.userId);
-                                              _prefs.setInt('role',
+                                              await _prefs.setInt('role',
                                                   response['role']);
-                                              _prefs.setString(
+                                              await _prefs.setString(
                                                   'name', loginController.Name);
-                                              //
-                                              // _prefs.setString('branch',
-                                              //     loginController.branch);
+                                              if (loginController
+                                                  .UserName.value
+                                                  .trim()
+                                                  .isNotEmpty) {
+                                                await _prefs.setString(
+                                                    'mobile',
+                                                    loginController
+                                                        .UserName.value
+                                                        .trim());
+                                              }
 
                                               loginController.UserName.value =
                                                   '';
